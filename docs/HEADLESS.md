@@ -7,9 +7,10 @@ other Java applications.
 ## Build
 
 ```bash
-./gradlew headlessJar          # build/headless/fqlite-headless-5.3.jar + build/headless/lib/
-./gradlew headlessDist         # build/distributions/fqlite-headless-5.3.zip
-./gradlew publishToMavenLocal  # org.fqlite:fqlite-headless:5.3 into ~/.m2
+./gradlew headlessJar          # build/headless/fqlite-headless-5.4.jar + build/headless/lib/
+./gradlew headlessDist         # build/distributions/fqlite-headless-5.4.zip
+./gradlew publishToMavenLocal  # io.github.pawlaszczyk:fqlite-headless into ~/.m2
+./gradlew headlessCentralBundle # signed bundle for Maven Central (see below)
 ```
 
 The JAR holds only FQLite's classes. At runtime it needs **Java 21** plus two libraries:
@@ -25,9 +26,9 @@ The JAR holds only FQLite's classes. At runtime it needs **Java 21** plus two li
 ## Command line
 
 ```bash
-java -jar fqlite-headless-5.3.jar evidence.db                 # JSON to stdout
-java -jar fqlite-headless-5.3.jar --json out.json evidence.db
-java -jar fqlite-headless-5.3.jar --csv out/ --summary evidence.db
+java -jar fqlite-headless-5.4.jar evidence.db                 # JSON to stdout
+java -jar fqlite-headless-5.4.jar --json out.json evidence.db
+java -jar fqlite-headless-5.4.jar --csv out/ --summary evidence.db
 ```
 
 | Option | |
@@ -86,19 +87,26 @@ it is the current state of the database follows from `isSuperseded()` and the fr
 
 ### Maven / Gradle
 
-After `./gradlew publishToMavenLocal`:
+From Maven Central (after the release, see below) or after `./gradlew publishToMavenLocal`:
 
 ```xml
 <dependency>
-  <groupId>org.fqlite</groupId>
+  <groupId>io.github.pawlaszczyk</groupId>
   <artifactId>fqlite-headless</artifactId>
-  <version>5.3</version>
+  <version>5.4</version>
 </dependency>
 ```
 
-Maven chooses the platform classifier of javafx-base itself. In Gradle, either apply the
-`org.openjfx.javafxplugin` with `modules = ['javafx.base']` or name the classifier:
-`runtimeOnly "org.openjfx:javafx-base:22:linux"` (`mac`, `mac-aarch64`, `win`).
+Maven chooses the platform classifier of javafx-base itself. Gradle cannot (the classifier
+is selected through Maven profiles), so exclude it and name the classifier:
+
+```groovy
+implementation('io.github.pawlaszczyk:fqlite-headless:5.4') { exclude group: 'org.openjfx' }
+implementation 'org.openjfx:javafx-base:22:mac-aarch64'   // or mac, linux, linux-aarch64, win
+```
+
+javafx-base contains only Java classes, so any platform jar works on every OS
+(`fqlite-mcp/build.gradle` shows how to pick the build host's one).
 
 ## Notes
 
@@ -113,3 +121,47 @@ Maven chooses the platform classifier of javafx-base itself. In Gradle, either a
 - The headless mode is switched on by the system property `fqlite.headless=true`, which
   `FQLiteHeadless` sets when it is loaded. In this mode the logger creates no log window
   and the engine writes nothing to stdout.
+
+## Publishing to Maven Central
+
+Coordinates: `io.github.pawlaszczyk:fqlite-headless:<version>`. The namespace
+`io.github.pawlaszczyk` is verified through the GitHub account `pawlaszczyk` in the
+Central Portal.
+
+### One-time set-up
+
+1. Log in at <https://central.sonatype.com> **with the GitHub account `pawlaszczyk`**. Under
+   *Namespaces*, `io.github.pawlaszczyk` must show as *Verified*.
+2. Create a GPG key and publish it on a key server (Central checks the signatures against it):
+   ```bash
+   brew install gnupg
+   gpg --full-generate-key                        # RSA 4096
+   gpg --list-secret-keys --keyid-format short    # key id, e.g. 1A2B3C4D
+   gpg --keyserver keys.openpgp.org --send-keys <key id>
+   ```
+   keys.openpgp.org sends a confirmation mail; the key is only found after it is confirmed.
+3. Tell Gradle which key to use, in `~/.gradle/gradle.properties` (not in the project):
+   ```properties
+   signing.gnupg.keyName=<key id>
+   signing.gnupg.executable=gpg
+   ```
+   The passphrase is asked by gpg-agent.
+
+### Release
+
+1. Set the version in `build.gradle` (no `-SNAPSHOT`) and check the result locally:
+   ```bash
+   ./gradlew publishToMavenLocal     # ~/.m2/repository/io/github/pawlaszczyk/fqlite-headless/
+   ```
+2. Build the signed bundle:
+   ```bash
+   ./gradlew headlessCentralBundle   # build/distributions/fqlite-headless-<v>-central-bundle.zip
+   ```
+   It contains JAR, sources JAR, javadoc JAR and POM, each with `.asc` signature and checksums.
+3. Upload it at <https://central.sonatype.com/publishing> > *Publish Component* (deployment
+   name e.g. `fqlite-headless 5.4`). After the validation, check the deployment and press
+   *Publish*. The artifacts appear on Maven Central about 15-30 minutes later (search
+   index: a few hours).
+
+**A version published on Maven Central can never be deleted or replaced.** Every fix needs
+a new version number.

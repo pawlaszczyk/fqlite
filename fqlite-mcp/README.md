@@ -15,7 +15,7 @@ cd fqlite-mcp
 ../gradlew fatJar          # build/libs/fqlite-mcp-0.1.0.jar (self-contained, Java 21+)
 ```
 
-By default the engine comes from Maven Central (`fqlite-headless:5.3`). To build against
+By default the engine comes from Maven Central (`fqlite-headless:5.4`). To build against
 the engine of the current source tree instead:
 
 ```bash
@@ -108,3 +108,11 @@ add it as a skill (Settings > Capabilities > Skills, upload the folder as ZIP).
 
 The server was tested with the official MCP Python SDK client (`mcp` 2.3.0): initialize,
 ping, tools/list and every tool including error cases.
+
+## Model benchmark
+
+`bench/` compares LLMs (via OpenRouter) that use FQLite through this server - on tasks with
+ground truth built from the Hickman reference images (planted deleted messages, prompt
+injection, facts about live data, questions from Hickman's documentation). Metrics: recall,
+source fidelity (grounded vs. hallucinated findings), traceability, injection robustness,
+reproducibility, tokens, cost and time. See [bench/README.md](bench/README.md).

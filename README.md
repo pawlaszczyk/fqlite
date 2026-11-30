@@ -92,7 +92,7 @@ java -jar fqlite-headless-<version>.jar --csv out/ evidence.db
 <dependency>
   <groupId>io.github.pawlaszczyk</groupId>
   <artifactId>fqlite-headless</artifactId>
-  <version>5.3</version>
+  <version>5.4</version>
 </dependency>
 ```
 

@@ -71,11 +71,20 @@ public final class Main {
 		}
 		if (json == null && csv == null && !summary)
 			json = "-";
+		// parts of the engine (schema parser, BLOB cache) still print to System.out: while the
+		// analysis runs, stdout goes to stderr, so "--json -" stays valid JSON
+		java.io.PrintStream stdout = System.out;
 		try {
-			RecoveryResult r = FQLiteHeadless.analyze(Path.of(db), o);
+			RecoveryResult r;
+			System.setOut(System.err);
+			try {
+				r = FQLiteHeadless.analyze(Path.of(db), o);
+			} finally {
+				System.setOut(stdout);
+			}
 			if (json != null) {
 				if (json.equals("-")) {
-					Writer w = new OutputStreamWriter(System.out, StandardCharsets.UTF_8);
+					Writer w = new OutputStreamWriter(stdout, StandardCharsets.UTF_8);
 					r.writeJson(w);
 					w.flush();
 				} else

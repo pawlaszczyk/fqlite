@@ -228,13 +228,15 @@ final class Tools {
 
 		for (TableInfo t : r.getTables()) {
 			List<RecoveredRecord> recs = r.getRecords(t.getName());
-			if (recs.isEmpty() && t.getKind() != TableInfo.Kind.TABLE)
+			// overview of tables only - indexes (often hundreds of entries in app databases) via list_tables
+			if (t.getKind() == TableInfo.Kind.INDEX || (recs.isEmpty() && t.getKind() != TableInfo.Kind.TABLE))
 				continue;
 			tables.add(Json.obj("name", t.getName(), "kind", t.getKind().name(), "columns", t.getColumnNames().size(),
 					"records", recs.size(), "by_status", counts(recs, true)));
 		}
 
 		res.add("tables", tables);
+		res.addProperty("indexes", r.getTables().stream().filter(t -> t.getKind() == TableInfo.Kind.INDEX).count());
 		if (!unchanged)
 			res.addProperty("warning", "The hash of the evidence changed during the analysis - the file is being "
 					+ "written by another process. Analyse a copy.");

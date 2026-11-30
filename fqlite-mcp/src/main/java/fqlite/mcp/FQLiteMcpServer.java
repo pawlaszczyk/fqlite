@@ -203,7 +203,7 @@ public final class FQLiteMcpServer {
 			throw new RpcException(-32602, "unknown tool: " + name);
 		try {
 			JsonObject r = tools.call(name, args);
-			return Json.obj("content", Json.arr(List.of(Json.obj("type", "text", "text", Json.PRETTY.toJson(r)))),
+			return Json.obj("content", Json.arr(List.of(Json.obj("type", "text", "text", Json.GSON.toJson(r)))),
 					"isError", false);
 		} catch (ToolException e) {
 			return Json.obj("content", Json.arr(List.of(Json.obj("type", "text", "text", "Error: " + e.getMessage()))),

@@ -41,7 +41,7 @@ dependencies {
         implementation files(localHeadless)
         implementation 'org.antlr:antlr4-runtime:4.8'
     } else {
-        implementation('io.github.pawlaszczyk:fqlite-headless:5.3') {
+        implementation('io.github.pawlaszczyk:fqlite-headless:5.4') {
             exclude group: 'org.openjfx'
         }
     }

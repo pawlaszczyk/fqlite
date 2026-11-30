@@ -3,6 +3,7 @@ plugins {
     id 'java-library'
     id 'application'
     id 'maven-publish'
+    id 'signing'
     id 'org.openjfx.javafxplugin' version '0.1.0'
     id 'org.beryx.runtime' version '1.13.1'
     id "de.undercouch.download" version "5.6.0"
@@ -276,10 +277,16 @@ runtime {
 // JSON, CSV); fqlite.headless.Main is the command line of the JAR.
 // Runtime dependencies: only javafx-base (collections) and antlr4-runtime.
 //
-//   ./gradlew headlessJar           build/headless/fqlite-headless-<v>.jar (+ lib/)
-//   ./gradlew headlessDist          build/distributions/fqlite-headless-<v>.zip
-//   ./gradlew publishToMavenLocal   org.fqlite:fqlite-headless:<v> into ~/.m2
+//   ./gradlew headlessJar             build/headless/fqlite-headless-<v>.jar (+ lib/)
+//   ./gradlew headlessDist            build/distributions/fqlite-headless-<v>.zip
+//   ./gradlew publishToMavenLocal     io.github.pawlaszczyk:fqlite-headless:<v> into ~/.m2
+//   ./gradlew headlessCentralBundle   signed bundle for the Maven Central Portal
+//                                     (build/distributions/fqlite-headless-<v>-central-bundle.zip,
+//                                     upload: central.sonatype.com > Publish Component;
+//                                     see docs/HEADLESS.md, "Publishing to Maven Central")
 // ---------------------------------------------------------------------------
+def headlessGroup = 'io.github.pawlaszczyk'   // namespace verified through the GitHub account
+
 def headlessDeps = { configurations.runtimeClasspath.filter {
     it.name.startsWith('javafx-base-') || it.name.startsWith('antlr4-runtime-') } }
 
@@ -323,6 +330,7 @@ tasks.register('headlessDist', Zip) {
     from('docs/HEADLESS.md')
 }
 
+// the JAR contains all FQLite classes, so the sources JAR contains all sources
 tasks.register('headlessSourcesJar', Jar) {
     archiveBaseName = 'fqlite-headless'
     archiveClassifier = 'sources'
@@ -330,19 +338,65 @@ tasks.register('headlessSourcesJar', Jar) {
     from sourceSets.main.allJava
 }
 
+// API documentation of the public package fqlite.headless
+tasks.register('headlessJavadoc', Javadoc) {
+    description = 'Javadoc of the package fqlite.headless.'
+    source = sourceSets.main.allJava.matching { include 'fqlite/headless/**' }
+    classpath = sourceSets.main.compileClasspath + sourceSets.main.output
+    destinationDir = layout.buildDirectory.dir('docs/headless-javadoc').get().asFile
+    title = "FQLite headless ${project.version} API"
+    options.encoding = 'UTF-8'
+    options.addStringOption('Xdoclint:none', '-quiet')
+}
+
+tasks.register('headlessJavadocJar', Jar) {
+    dependsOn tasks.named('headlessJavadoc')
+    archiveBaseName = 'fqlite-headless'
+    archiveClassifier = 'javadoc'
+    destinationDirectory = layout.buildDirectory.dir('libs')
+    from tasks.named('headlessJavadoc')
+}
+
 publishing {
     publications {
         headless(MavenPublication) {
-            groupId = 'org.fqlite'
+            groupId = headlessGroup
             artifactId = 'fqlite-headless'
             version = project.version.toString()
             artifact tasks.named('headlessJar')
             artifact tasks.named('headlessSourcesJar')
+            artifact tasks.named('headlessJavadocJar')
             pom {
                 name = 'FQLite headless'
-                description = 'Forensic SQLite recovery engine of FQLite without GUI'
+                description = 'Forensic SQLite recovery engine of FQLite without GUI: recovers live, ' +
+                        'deleted and freelist records from SQLite databases, WAL archives and rollback journals.'
                 url = 'https://github.com/pawlaszczyk/fqlite'
-                licenses { license { name = 'Apache License 2.0'; url = 'https://www.apache.org/licenses/LICENSE-2.0' } }
+                inceptionYear = '2018'
+                licenses {
+                    license {
+                        name = 'Apache License, Version 2.0'
+                        url = 'https://www.apache.org/licenses/LICENSE-2.0.txt'
+                        distribution = 'repo'
+                    }
+                }
+                developers {
+                    developer {
+                        id = 'pawlaszczyk'
+                        name = 'Dirk Pawlaszczyk'
+                        organization = 'Hochschule Mittweida'
+                        organizationUrl = 'https://www.hs-mittweida.de'
+                        url = 'https://github.com/pawlaszczyk'
+                    }
+                }
+                scm {
+                    url = 'https://github.com/pawlaszczyk/fqlite'
+                    connection = 'scm:git:https://github.com/pawlaszczyk/fqlite.git'
+                    developerConnection = 'scm:git:ssh://git@github.com/pawlaszczyk/fqlite.git'
+                }
+                issueManagement {
+                    system = 'GitHub'
+                    url = 'https://github.com/pawlaszczyk/fqlite/issues'
+                }
                 withXml {
                     def deps = asNode().appendNode('dependencies')
                     // Maven picks the platform classifier of javafx-base through the
@@ -358,5 +412,53 @@ publishing {
                 }
             }
         }
+    }
+    repositories {
+        // local Maven repository layout that becomes the upload bundle for the Central Portal
+        maven {
+            name = 'centralStaging'
+            url = layout.buildDirectory.dir('central-staging')
+        }
+    }
+}
+
+// Signing with the local GnuPG installation (gpg-agent asks for the passphrase).
+// Configure once in ~/.gradle/gradle.properties:
+//     signing.gnupg.keyName=<key id>
+//     signing.gnupg.executable=gpg
+// Without a key, publishToMavenLocal works unsigned; headlessCentralBundle requires it.
+signing {
+    if (project.hasProperty('signing.gnupg.keyName'))
+        useGpgCmd()
+    required = { gradle.taskGraph.hasTask(':headlessCentralBundle') }
+    sign publishing.publications.headless
+}
+
+tasks.register('cleanCentralStaging', Delete) {
+    delete layout.buildDirectory.dir('central-staging')
+}
+
+tasks.named('publishHeadlessPublicationToCentralStagingRepository') {
+    dependsOn tasks.named('cleanCentralStaging')
+}
+
+tasks.register('headlessCentralBundle', Zip) {
+    group = 'publishing'
+    description = 'Builds the signed bundle for upload to the Maven Central Portal.'
+    dependsOn tasks.named('publishHeadlessPublicationToCentralStagingRepository')
+    archiveBaseName = 'fqlite-headless'
+    archiveVersion = project.version.toString()
+    archiveClassifier = 'central-bundle'
+    from layout.buildDirectory.dir('central-staging')
+    exclude '**/maven-metadata*'          // not part of a Central deployment
+}
+
+gradle.taskGraph.whenReady { graph ->
+    if (graph.hasTask(':headlessCentralBundle')) {
+        if (!project.hasProperty('signing.gnupg.keyName'))
+            throw new GradleException('No signing key: set signing.gnupg.keyName in ~/.gradle/gradle.properties '
+                    + '(see docs/HEADLESS.md, "Publishing to Maven Central").')
+        if (project.version.toString().endsWith('-SNAPSHOT'))
+            throw new GradleException('Maven Central does not accept SNAPSHOT versions.')
     }
 }
