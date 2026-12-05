@@ -292,6 +292,8 @@ public class BinaryFormatDetector {
             case CHROMIUM -> "CHROMIUM ENCRYPTED";
             case DPAPI -> "DPAPI BLOB";
             case COREDATA_EXT -> "CORE DATA EXTERNAL";
+            case JSONB -> "JSONB";
+            case SENDBIRD -> "SENDBIRD \u2192 JSON";
             default -> null;
         };
     }

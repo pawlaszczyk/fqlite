@@ -4714,6 +4714,9 @@ public class GUI extends Application {
 					formatBadge.setText(special);
 					formatBadge.setStyle("-fx-background-color: #2f5d8a; -fx-text-fill: #ffffff; -fx-background-radius: 4; -fx-font-weight: bold; -fx-font-size: 11px;");
 					String info = fqlite.blob.BlobInfo.describe(value, job == null ? null : job.path);
+					if (info == null && (bf == BinaryFormatDetector.BinaryFormat.JSONB || bf == BinaryFormatDetector.BinaryFormat.SENDBIRD))
+						info = (bf == BinaryFormatDetector.BinaryFormat.JSONB ? "SQLite binary JSON (jsonb)" : "Serialized Sendbird object (Base64, XOR)")
+								+ "\nDouble-click the cell or click Analyze to see the JSON tree.";
 					formatBadge.setTooltip(new Tooltip(info != null ? info : "Double-click the cell to open it."));
 					btnBinViewer.setDisable(BinaryFormatDetector.isMedia(bf));
 					return;
