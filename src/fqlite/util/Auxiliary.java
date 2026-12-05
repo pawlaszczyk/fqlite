@@ -1393,7 +1393,10 @@ public class Auxiliary {
             if (isVT)
                 display = "..";
             else
-                display += jsonbPreview(value) + sendbirdPreview(value) + infoPreview(value);
+                {
+                String preview = jsonbPreview(value) + sendbirdPreview(value) + snappyPreview(value) + infoPreview(value);
+                display += preview.isEmpty() ? textPreview(value) : preview;
+            }
             record.add(display);
             storeBLOB(record, blobcolidx, text, value, offsetidx);
             // Keep `raw` 1:1 with `record`: every branch of this method adds
@@ -1445,6 +1448,44 @@ public class Auxiliary {
         if (json.length() > JSONB_PREVIEW_CHARS)
             json = json.substring(0, JSONB_PREVIEW_CHARS) + "\u2026";
         return "Sendbird " + json;
+    }
+
+    /**
+     * "Snappy → text" if the BLOB is Snappy-compressed text (e.g. Firefox LocalStorage values,
+     * {@code ls/data.sqlite}), otherwise "". The raw bytes stay in the BLOB cache.
+     */
+    static String snappyPreview(byte[] value) {
+        if (value == null || fqlite.blob.Codecs.detect(value) != fqlite.blob.Codecs.Codec.SNAPPY)
+            return "";
+        fqlite.blob.Codecs.Unwrapped u = fqlite.blob.Codecs.unwrap(value);
+        fqlite.blob.BlobDecoder.PreviewText pt = fqlite.blob.BlobDecoder.previewText(u.data(), 65536);
+        if (pt == null)
+            return "Snappy (" + u.data().length + " bytes)";
+        return "Snappy \u2192 " + (pt.utf16() ? "(UTF-16LE) " : "") + shorten(pt.text());
+    }
+
+    /**
+     * The text if the BLOB is plain printable UTF-8 text (e.g. Firefox LocalStorage values without
+     * compression, JSON/XML stored as BLOB), "(UTF-16LE) text" for UTF-16 text, otherwise "".
+     * Only the first 64 KiB are checked. The raw bytes stay in the BLOB cache.
+     */
+    static String textPreview(byte[] value) {
+        fqlite.blob.BlobDecoder.PreviewText pt = fqlite.blob.BlobDecoder.previewText(value, 65536);
+        if (pt == null || pt.text().isBlank())
+            return "";
+        return (pt.utf16() ? "(UTF-16LE) " : "") + shorten(pt.text());
+    }
+
+    /** one line, at most {@link #JSONB_PREVIEW_CHARS} characters */
+    private static String shorten(String text) {
+        text = text.strip();
+        boolean more = text.length() > 8 * JSONB_PREVIEW_CHARS;
+        if (more)
+            text = text.substring(0, 8 * JSONB_PREVIEW_CHARS);
+        text = text.replaceAll("\\s*\\R\\s*", " ");
+        if (text.length() > JSONB_PREVIEW_CHARS || more)
+            text = text.substring(0, Math.min(text.length(), JSONB_PREVIEW_CHARS)) + "\u2026";
+        return text;
     }
 
     /**

@@ -152,6 +152,83 @@ public final class BlobDecoder {
 		return d.length >= 8 && d[0] == 'b' && d[1] == 'p' && d[2] == 'l' && d[3] == 'i' && d[4] == 's' && d[5] == 't';
 	}
 
+	/** the text if the bytes are printable UTF-8 or UTF-16LE text, otherwise null */
+	public static String text(byte[] d) {
+		String s = utf8(d);
+		return s != null ? s : utf16le(d);
+	}
+
+	/** text found by {@link #previewText}; {@code utf16} for UTF-16LE, otherwise UTF-8 */
+	public record PreviewText(String text, boolean utf16) {
+	}
+
+	/**
+	 * Text of a BLOB for the table cell: the first {@code maxBytes} bytes (cut at a character
+	 * boundary) must be printable UTF-8 or UTF-16LE text, see {@link #text}, with at least
+	 * {@link #MIN_PREVIEW_BYTES} bytes and {@link #MIN_PREVIEW_CHARS} visible characters. Null otherwise.
+	 */
+	public static PreviewText previewText(byte[] d, int maxBytes) {
+		if (d == null || d.length < MIN_PREVIEW_BYTES)
+			return null;
+		int cut = Math.min(d.length, maxBytes);
+		if (cut < d.length)
+			while (cut > 0 && (d[cut] & 0xC0) == 0x80) // do not split a UTF-8 sequence
+				cut--;
+		String s = utf8(cut == d.length ? d : java.util.Arrays.copyOf(d, cut));
+		if (s != null)
+			return visible(s) >= MIN_PREVIEW_CHARS ? new PreviewText(s, false) : null;
+		cut = Math.min(d.length, maxBytes);
+		if (cut < d.length) {
+			cut &= ~1;
+			if (cut >= 2 && Character.isHighSurrogate((char) ((d[cut - 2] & 0xFF) | (d[cut - 1] & 0xFF) << 8)))
+				cut -= 2;
+		}
+		s = utf16le(cut == d.length ? d : java.util.Arrays.copyOf(d, cut));
+		return s != null && visible(s) >= MIN_PREVIEW_CHARS ? new PreviewText(s, true) : null;
+	}
+
+	/**
+	 * fewer visible characters are not shown as text: short binary values (ids, flags, varints)
+	 * often happen to consist of one or two printable bytes
+	 */
+	static final int MIN_PREVIEW_CHARS = 3;
+
+	/** shorter BLOBs are not shown as text: 4 random bytes are printable ASCII with 2 % probability, 8 with 0.03 % */
+	static final int MIN_PREVIEW_BYTES = 8;
+
+	private static int visible(String s) {
+		int n = 0;
+		for (int i = 0; i < s.length() && n < MIN_PREVIEW_CHARS; i++)
+			if (!Character.isWhitespace(s.charAt(i)))
+				n++;
+		return n;
+	}
+
+	/**
+	 * UTF-16LE text (e.g. Firefox LocalStorage values with conversion_type 0), otherwise null.
+	 * At least 8 characters, 90 % of them printable ASCII: binary data often decodes to valid
+	 * (CJK) characters, so UTF-16 text in non-Latin scripts is not recognised here.
+	 */
+	static String utf16le(byte[] d) {
+		if (d.length < 16 || d.length % 2 != 0)
+			return null;
+		try {
+			String s = StandardCharsets.UTF_16LE.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+					.onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(d)).toString();
+			int ascii = 0;
+			for (int i = 0; i < s.length(); i++) {
+				char c = s.charAt(i);
+				if ((c < 0x20 && c != '\n' && c != '\r' && c != '\t') || (c >= 0x7F && c < 0xA0) || c == 0xFFFE || c == 0xFFFF)
+					return null;
+				if (c < 0x7F)
+					ascii++;
+			}
+			return ascii * 10 >= s.length() * 9 ? s : null;
+		} catch (CharacterCodingException e) {
+			return null;
+		}
+	}
+
 	/** the text if the bytes are printable UTF-8, otherwise null */
 	static String utf8(byte[] d) {
 		if (d.length == 0)

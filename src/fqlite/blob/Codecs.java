@@ -14,7 +14,7 @@ import fqlite.base.Limits;
 /**
  * Recognises compressed BLOB content by its signature and removes the compression - also
  * several nested layers (e.g. gzip inside zstd). Supported: gzip, zlib, zstd, LZ4 (frame,
- * legacy frame, Apple "bv41"), LZFSE/LZVN (Apple "bvx*").
+ * legacy frame, Apple "bv41"), LZFSE/LZVN (Apple "bvx*"), Snappy (raw and framed).
  */
 public final class Codecs {
 
@@ -22,7 +22,7 @@ public final class Codecs {
 	}
 
 	public enum Codec {
-		GZIP("gzip"), ZLIB("zlib"), ZSTD("zstd"), LZ4("LZ4"), LZ4_APPLE("LZ4 (Apple)"), LZFSE("LZFSE/LZVN");
+		GZIP("gzip"), ZLIB("zlib"), ZSTD("zstd"), LZ4("LZ4"), LZ4_APPLE("LZ4 (Apple)"), LZFSE("LZFSE/LZVN"), SNAPPY("Snappy");
 
 		public final String label;
 
@@ -64,6 +64,12 @@ public final class Codecs {
 			return Codec.LZ4_APPLE;
 		if (Lzfse.isLzfse(d) && d[3] != '$')
 			return Codec.LZFSE;
+		if (Snappy.isFramed(d))
+			return Codec.SNAPPY;
+		// raw Snappy has no signature: only a complete, consistent block counts;
+		// checked before the weak zlib header (Firefox LocalStorage)
+		if (Snappy.isRaw(d))
+			return Codec.SNAPPY;
 		// zlib: CM = 8 (deflate), window <= 32K, no preset dictionary, header checksum
 		if ((b0 & 0x0F) == 8 && (b0 >>> 4) <= 7 && (b1 & 0x20) == 0 && ((b0 << 8) | b1) % 31 == 0)
 			return Codec.ZLIB;
@@ -78,6 +84,7 @@ public final class Codecs {
 		case LZ4 -> Lz4.frame(d, limit);
 		case LZ4_APPLE -> Lz4.apple(d, limit);
 		case LZFSE -> Lzfse.decompress(d, limit);
+		case SNAPPY -> Snappy.decompress(d, limit);
 		};
 	}
 

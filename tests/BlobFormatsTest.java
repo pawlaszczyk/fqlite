@@ -15,6 +15,7 @@ import java.util.Random;
 import fqlite.blob.BlobDecoder;
 import fqlite.blob.BlobInfo;
 import fqlite.blob.Chromium;
+import fqlite.blob.Codecs;
 import fqlite.blob.CoreData;
 import fqlite.blob.Dpapi;
 import fqlite.headless.FQLiteHeadless;
@@ -27,7 +28,9 @@ import fqlite.util.BinaryFormatDetector.BinaryFormat;
 /**
  * Checks the BLOB formats added in 5.41: pictures/video/audio (WebP, AVIF, MP4, MOV, 3GP, M4A,
  * Matroska, WebM, AVI, WAV, Ogg, Opus, AMR, MP3, FLAC, CAF), Chromium-encrypted values, DPAPI
- * blobs and Core Data external storage (inline marker and references to external files).
+ * blobs, Core Data external storage (inline marker and references to external files) and
+ * Snappy-compressed values (Firefox LocalStorage). The Snappy vectors were produced with the
+ * reference library (libsnappy), the expected plaintexts are given as SHA-256.
  * No GUI. Run with ./gradlew blobFormatsTest (working directory: project root).
  * <p>
  * Test data:
@@ -191,6 +194,68 @@ public class BlobFormatsTest {
 		check(dr.chain().equals("Core Data (external file)") && dr.structured(), "BlobDecoder external: " + dr.chain());
 		check(BlobDecoder.decode(inline("bplist00Ð\u0008\u0000\u0000\u0000\u0000\u0000\u0000\u0001\u0001\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0001\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0009".getBytes(StandardCharsets.ISO_8859_1))).chain().startsWith("Core Data (inline)"), "BlobDecoder inline");
 
+		// 5b. Snappy (raw blocks as in Firefox LocalStorage, framed stream); vectors from libsnappy
+		Map<String, String> snappy = new LinkedHashMap<>();
+		snappy.put("firefox-ls-utf8.snappy", "1042dfd5ef4c227002983767c1a112778ec95df6b45094b8bf0cbe20c75af14d");
+		snappy.put("firefox-ls-utf16.snappy", "d7b21363e0b1d16c53110b7b036c7b7546d1884be6158167b7f438fbd9ea3072");
+		snappy.put("big.snappy", "615f4dca5200984d5ab1e252dddd6aeccb8924d9e376a9f457a835d16203f326");
+		snappy.put("framed.sz", "1042dfd5ef4c227002983767c1a112778ec95df6b45094b8bf0cbe20c75af14d");
+		java.security.MessageDigest sha = java.security.MessageDigest.getInstance("SHA-256");
+		for (Map.Entry<String, String> m : snappy.entrySet()) {
+			byte[] b = Files.readAllBytes(DATA.resolve(m.getKey()));
+			check(Codecs.detect(b) == Codecs.Codec.SNAPPY, m.getKey() + ": detected " + Codecs.detect(b));
+			Codecs.Unwrapped u = Codecs.unwrap(b);
+			check(u.error() == null && u.chain().equals("Snappy"), m.getKey() + ": " + u.chain() + " " + u.error());
+			check(hex.formatHex(sha.digest(u.data())).equals(m.getValue()), m.getKey() + ": wrong plaintext");
+		}
+		byte[] ls = Files.readAllBytes(DATA.resolve("firefox-ls-utf8.snappy"));
+		check(BlobDecoder.decode(ls).chain().equals("Snappy → JSON"), "BlobDecoder Snappy: " + BlobDecoder.decode(ls).chain());
+		check(BlobDecoder.text(Codecs.unwrap(Files.readAllBytes(DATA.resolve("firefox-ls-utf16.snappy"))).data()).startsWith("Zuletzt besucht"), "UTF-16LE text");
+		Codecs.Unwrapped cut = Codecs.unwrap(Arrays.copyOf(Files.readAllBytes(DATA.resolve("framed.sz")), 2000));
+		check(cut.error() != null && cut.data().length > 0, "truncated framed stream: " + cut.error());
+		check(Codecs.detect(Arrays.copyOf(ls, ls.length - 1)) == null, "truncated raw Snappy block accepted");
+		int snFp = 0;
+		for (int n = 0; n < 1000000; n++) {
+			byte[] b = new byte[8 + rnd.nextInt(300)];
+			rnd.nextBytes(b);
+			if (n % 2 == 0) // plausible header: declared length a bit above the input length
+				b[0] = (byte) Math.min(127, b.length + rnd.nextInt(40));
+			if (n % 4 == 1)
+				for (int i = 1; i < b.length; i++) // ASCII text
+					b[i] = (byte) (0x20 + rnd.nextInt(95));
+			if (Codecs.detect(b) == Codecs.Codec.SNAPPY)
+				snFp++;
+		}
+		System.out.println("random BLOBs taken for Snappy: " + snFp);
+		check(snFp == 0, "random BLOBs taken for Snappy: " + snFp);
+		for (String f : MEDIA.keySet())
+			check(Codecs.detect(Files.readAllBytes(DATA.resolve(f))) != Codecs.Codec.SNAPPY, f + " taken for Snappy");
+		for (String t : new String[] { "hello world, hello world", "{\"a\":1,\"b\":[1,2,3]}", "1234567890abcdef" })
+			check(Codecs.detect(t.getBytes(StandardCharsets.UTF_8)) == null, "text taken for Snappy: " + t);
+
+		// 5c. text preview: no random binary data shown as text
+		int txFp = 0, txFp16 = 0;
+		for (int n = 0; n < 1000000; n++) {
+			byte[] b = new byte[8 + rnd.nextInt(n % 2 == 0 ? 8 : 64)];
+			rnd.nextBytes(b);
+			if (n % 3 == 0)
+				for (int i = 1; i < b.length; i += 2)
+					b[i] = 0; // UTF-16LE-like: every second byte zero
+			BlobDecoder.PreviewText pt = BlobDecoder.previewText(b, 65536);
+			if (pt != null && pt.utf16())
+				txFp16++;
+			else if (pt != null)
+				txFp++;
+		}
+		System.out.println("random BLOBs (8-71 bytes) shown as text: UTF-8 " + txFp + ", UTF-16LE " + txFp16 + " of 1000000");
+		check(txFp < 300 && txFp16 < 50, "too many random BLOBs shown as text: " + txFp + " / " + txFp16);
+		byte[] longText = ("Lorem ipsum ä ö ü ß € ".repeat(5000)).getBytes(StandardCharsets.UTF_8);
+		BlobDecoder.PreviewText lt = BlobDecoder.previewText(longText, 65536);
+		check(lt != null && !lt.utf16() && lt.text().startsWith("Lorem ipsum"), "long UTF-8 text cut inside a character");
+		byte[] long16 = ("Lorem ipsum dolor sit amet \uD83D\uDE00 ".repeat(3000)).getBytes(StandardCharsets.UTF_16LE);
+		BlobDecoder.PreviewText l16 = BlobDecoder.previewText(long16, 65536);
+		check(l16 != null && l16.utf16(), "long UTF-16LE text cut inside a surrogate pair");
+
 		// 6. end to end: a Core Data-like store with external files, Chromium and DPAPI values
 		Path dir = Files.createTempDirectory("fqlite-blobformats");
 		Path db = dir.resolve("Store.sqlite");
@@ -205,6 +270,11 @@ public class BlobFormatsTest {
 		rows.put("chromium-linux", hex.parseHex(LINUX_PW));
 		rows.put("dpapi", dp);
 		rows.put("opus", Files.readAllBytes(DATA.resolve("sample.opus")));
+		rows.put("firefox-ls", Arrays.copyOf(ls, ls.length));
+		rows.put("text-utf8", "Thu Jul 02 2026 09:55:59 GMT+0200 (Mitteleuropäische Sommerzeit)".getBytes(StandardCharsets.UTF_8));
+		rows.put("text-utf16", "Zuletzt besucht:\nStartseite".getBytes(StandardCharsets.UTF_16LE));
+		rows.put("text-short", "X\0".getBytes(StandardCharsets.US_ASCII));
+		rows.put("text-cjk16", "\u5f00\u5173\u72b6\u6001\u5f00\u5173".getBytes(StandardCharsets.UTF_16LE));
 		try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + db); Statement s = c.createStatement()) {
 			s.execute("CREATE TABLE ZITEM(Z_PK INTEGER PRIMARY KEY, ZPAYLOAD BLOB, ZNOTE TEXT)");
 			try (PreparedStatement p = c.prepareStatement("INSERT INTO ZITEM(ZPAYLOAD, ZNOTE) VALUES(?,?)")) {
@@ -223,6 +293,12 @@ public class BlobFormatsTest {
 		expected.put("chromium-linux", "[BLOB-0] Chromium v10 (AES-128-CBC, Linux default key \"peanuts\") → \"geheim123\"");
 		expected.put("dpapi", "[BLOB-0] " + h.summary());
 		expected.put("opus", "[BLOB-0] ");
+		String lsText = new String(Codecs.unwrap(ls).data(), StandardCharsets.UTF_8);
+		expected.put("firefox-ls", "[BLOB-0] Snappy → " + lsText.substring(0, 200) + "…");
+		expected.put("text-utf8", "[BLOB-0] Thu Jul 02 2026 09:55:59 GMT+0200 (Mitteleuropäische Sommerzeit)");
+		expected.put("text-utf16", "[BLOB-0] (UTF-16LE) Zuletzt besucht: Startseite");
+		expected.put("text-short", "[BLOB-0] ");
+		expected.put("text-cjk16", "[BLOB-0] ");
 		RecoveryResult r = FQLiteHeadless.analyze(db);
 		List<RecoveredRecord> recs = r.getRecords("ZITEM");
 		check(recs.size() == rows.size(), "records: " + recs.size() + " of " + rows.size());
@@ -237,7 +313,7 @@ public class BlobFormatsTest {
 			w.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
 		}
 
-		System.out.println(failures == 0 ? "BlobFormatsTest: all checks passed (" + MEDIA.size() + " media samples)" : "BlobFormatsTest: " + failures + " failure(s)");
+		System.out.println(failures == 0 ? "BlobFormatsTest: all checks passed (" + MEDIA.size() + " media samples, " + snappy.size() + " Snappy vectors)" : "BlobFormatsTest: " + failures + " failure(s)");
 		System.exit(failures == 0 ? 0 : 1);
 	}
 }
