@@ -1,3 +1,7 @@
+# FQLite 5.41
+
+-  GUI: tables whose BLOB column contains pictures (PNG, JPEG, GIF, BMP, TIFF, HEIC) or PDF documents were shown empty, although all records had been recovered. Marking such a cell with the picture/PDF icon replaced the cell while the row was being iterated; `CompactList.set()` counted this as a structural modification and the iteration ended with a `ConcurrentModificationException`. This aborted the whole table update, so the affected table and all tables updated after it stayed empty. `CompactList.set()` no longer changes `modCount` (as with `ArrayList`), `update_table` walks the row by index, and a failure in one table view no longer leaves the remaining table views empty.
+
 # FQLite 5.4 
 
 -  JSONB (SQLite 3.45+): BLOBs in SQLite's binary JSON format (written by `jsonb()`, `jsonb_set()`, `jsonb_insert()`, `jsonb_patch()`, ...) are recognised and decoded - in live, deleted and WAL records. The table cell shows `[BLOB-n] JSONB {...}` (first 200 characters), tooltip, "Decode column into fields" and the BLOB viewer (double-click) show the JSON tree, the hex view keeps the raw bytes. The output is exactly what SQLite's `json()` returns, JSON5 elements (INT5, FLOAT5, TEXT5) included. JSONB has no magic number: a BLOB is taken for JSONB only if it is a complete, structurally valid array or object (scalars and one-byte values are not detected automatically, they would match too many other BLOBs). New: `fqlite.blob.Jsonb`, `BLOBTYPE.JSONB`, headless `RecoveryResult.getJson(record, column)`, `./gradlew jsonbTest`.

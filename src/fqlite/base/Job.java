@@ -1745,7 +1745,12 @@ public class Job {
 					String tablename = tableKeys.nextElement();
 					String path = guitab.get(tablename);
 					if (null != path) {
-						gui.update_table(path, resultlist.get(tablename), hexdumplist.get(tablename), false);
+						// one failing table must not leave all remaining table views empty
+						try {
+							gui.update_table(path, resultlist.get(tablename), hexdumplist.get(tablename), false);
+						} catch (RuntimeException e) {
+							AppLog.error("update_table failed for '" + tablename + "': " + e);
+						}
 					} else {
 						AppLog.debug("update_table: no guitab entry for '" + tablename + "' — table view will remain empty");
 					}

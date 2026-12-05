@@ -112,7 +112,9 @@ public final class CompactList<E> extends AbstractList<E> implements ObservableL
         checkWritable();
         E old = get(index);
         values[index] = element;
-        modCount++;
+        // no modCount++: set() is not a structural modification (AbstractList contract,
+        // same as ArrayList). Bumping it made an iterator over the row throw a
+        // ConcurrentModificationException when a cell is replaced during iteration.
         fire(new SingleChange<>(this, index, index + 1, Collections.singletonList(old)));
         return old;
     }

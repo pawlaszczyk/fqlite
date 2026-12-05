@@ -4250,9 +4250,10 @@ public class GUI extends Application {
 		int linenumber = 0;
 		int r = 0;
 		for (ObservableList<String> row : rows) {
-			int c = 0;
-			for (String cell : row) {
-				if (cell.startsWith("[BLOB")) {
+			// index loop: the cell is replaced (row.set) while walking the row
+			for (int c = 0; c < row.size(); c++) {
+				String cell = row.get(c);
+				if (cell != null && cell.startsWith("[BLOB") && rawbytes != null && r < rawbytes.size()) {
 					if (c < rawbytes.get(r).size()) {
 						byte[] value = rawbytes.get(r).get(c);
 						currentFormat = FormatDetector.detect(value);
@@ -4268,7 +4269,6 @@ public class GUI extends Application {
 						}
 					}
 				}
-				c++;
 			}
 			// NOTE: `rawbytes` (the hexdumplist row used later by
 			// getBytesForCell()/click-handlers to look up raw bytes for the

@@ -11,7 +11,7 @@ plugins {
 
 
 group 'hswm.fqlite'
-version '5.4'
+version '5.41'
 
 def currentOs = org.gradle.internal.os.OperatingSystem.current()
 
