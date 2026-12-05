@@ -51,6 +51,7 @@ import javafx.scene.text.*;
 import fqlite.log.AppLog;
 import fqlite.sql.SQLWindow;
 import fqlite.util.Auxiliary;
+import fqlite.util.BinaryFormatDetector;
 import javafx.animation.Animation;
 import javafx.animation.FadeTransition;
 import javafx.application.Application;
@@ -2458,8 +2459,14 @@ public class GUI extends Application {
 						if (e == null)
 							return;
 						BLOBTYPE type = e.type;
+						/* Core Data value stored in an external file: open that file */
+						if (type == BLOBTYPE.COREDATA_EXT) {
+							openCoreDataExternal(job, e.binary, table.dbname + "_" + off.getValue() + "-" + blobcolidx);
+							return;
+						}
 						if (fqlite.blob.Codecs.detect(e.binary) != null || fqlite.blob.TypedStream.isTypedStream(e.binary)
-								|| type == BLOBTYPE.PLIST || type == BLOBTYPE.JSONB || type == BLOBTYPE.SENDBIRD) {
+								|| type == BLOBTYPE.PLIST || type == BLOBTYPE.JSONB || type == BLOBTYPE.SENDBIRD
+								|| type == BLOBTYPE.CHROMIUM || type == BLOBTYPE.DPAPI) {
 							BinViewer.openBytes(e.binary, table.tablename + " " + col.getText() + " (offset " + off.getValue() + ")");
 							return;
 						}
@@ -2476,7 +2483,7 @@ public class GUI extends Application {
 
 								try {
 									BufferedOutputStream buffer = new BufferedOutputStream(new FileOutputStream(path));
-									buffer.write(e.binary);
+									buffer.write(e.content());
 									buffer.close();
 									/* open the PDF-file by using our internal viewer */
 									getHostServices().showDocument(uri);
@@ -2488,32 +2495,10 @@ public class GUI extends Application {
 
 
 						}
-						/* Is it a common picture format? */
-						if (type == BLOBTYPE.GIF || type == BLOBTYPE.BMP || type == BLOBTYPE.PNG || type == BLOBTYPE.JPG || type == BLOBTYPE.HEIC || type == BLOBTYPE.TIFF) {
-							String extension;
-							switch (type) {
-								case GIF:
-									extension = ".gif";
-									break;
-								case BMP:
-									extension = ".bmp";
-									break;
-								case PNG:
-									extension = ".png";
-									break;
-								case JPG:
-									extension = ".jpg";
-									break;
-								case HEIC:
-									extension = ".heic";
-									break;
-								case TIFF:
-									extension = ".tiff";
-									break;
-								default:
-									extension = ".bin";
-							}
-
+						/* picture, video or audio: open with the viewer of the operating system */
+						if (type.extension.length() > 1 && !type.extension.equals(".bin") && type != BLOBTYPE.PDF
+								&& type != BLOBTYPE.PLIST && type != BLOBTYPE.GZIP && type != BLOBTYPE.AVRO) {
+							String extension = type.extension.substring(1);
 
 							String uri = "file:" + Global.separator + Global.separator + GUI.baseDir + Global.separator + table.dbname + "_" + off.getValue() + "-" + blobcolidx + "." + extension;
 							String path = GUI.baseDir + Global.separator + table.dbname + "_" + off.getValue() + "-" + blobcolidx + "." + extension;
@@ -2521,7 +2506,7 @@ public class GUI extends Application {
 							try {
 								/* before we can open it, we need to create a file on the file system for the BLOB */
 								BufferedOutputStream buffer = new BufferedOutputStream(new FileOutputStream(path));
-								buffer.write(e.binary);
+								buffer.write(e.content());
 								buffer.close();
 								/* open picture with the default viewer from the operating system associated with this file extension*/
 								getHostServices().showDocument(uri);
@@ -2538,6 +2523,37 @@ public class GUI extends Application {
 		});
 
 		return future;
+	}
+
+	/**
+	 * Opens the file a Core Data value points to ({@code .<store>_SUPPORT/_EXTERNAL_DATA/<UUID>}):
+	 * pictures, video, audio and PDF with the viewer of the operating system (on a copy in the
+	 * working directory, the evidence file stays untouched), anything else in the BLOB viewer.
+	 */
+	private void openCoreDataExternal(Job job, byte[] ref, String name) {
+		java.io.File f = fqlite.blob.CoreData.externalFile(job.path, ref);
+		if (f == null || !f.isFile()) {
+			Alert alert = new Alert(AlertType.INFORMATION);
+			alert.setTitle("Core Data external file");
+			alert.setHeaderText("The value is stored outside the database (Core Data external storage).");
+			alert.setContentText("File not found:\n" + (f == null ? fqlite.blob.CoreData.externalUuid(ref) : f.getAbsolutePath()));
+			alert.showAndWait();
+			return;
+		}
+		try {
+			byte[] data = Files.readAllBytes(f.toPath());
+			BinaryFormatDetector.BinaryFormat bf = BinaryFormatDetector.detect(data);
+			if (BinaryFormatDetector.isMedia(bf) || bf == BinaryFormatDetector.BinaryFormat.PDF) {
+				BLOBTYPE t = bf == BinaryFormatDetector.BinaryFormat.JPEG ? BLOBTYPE.JPG : BLOBTYPE.valueOf(bf.name());
+				Path copy = baseDir.toPath().resolve(name.replaceAll("[/\\\\]", "_") + t.extension);
+				Files.write(copy, data);
+				getHostServices().showDocument(copy.toUri().toString());
+			} else {
+				BinViewer.openBytes(data, f.getName() + " (Core Data external file)");
+			}
+		} catch (java.io.IOException ex) {
+			AppLog.error("Core Data external file " + f + ": " + ex.getMessage());
+		}
 	}
 
 	/** a cell of a decoded (derived) column: hex pane shows the source value, badge its format */
@@ -4256,17 +4272,10 @@ public class GUI extends Application {
 				if (cell != null && cell.startsWith("[BLOB") && rawbytes != null && r < rawbytes.size()) {
 					if (c < rawbytes.get(r).size()) {
 						byte[] value = rawbytes.get(r).get(c);
-						currentFormat = FormatDetector.detect(value);
-						switch (currentFormat) {
-							case PNG, GIF, BMP, JPEG, TIFF, HEIC -> {
-								String picture = "\uD83D\uDDBC\uFE0F";
-								row.set(c, cell += picture);
-							}
-							case PDF -> {
-								String picture = "\uD83D\uDCD6";
-								row.set(c, cell += picture);
-							}
-						}
+						// picture, PDF, video, audio, encrypted value, Core Data reference
+						String icon = BinaryFormatDetector.icon(BinaryFormatDetector.detect(value));
+						if (icon != null)
+							row.set(c, cell + (cell.endsWith(" ") ? "" : " ") + icon);
 					}
 				}
 			}
@@ -4698,8 +4707,20 @@ public class GUI extends Application {
 					return;
 				}
 				formatBadge.setTooltip(null);
+				// video, audio, WebP/AVIF, Chromium/DPAPI-encrypted value, Core Data reference
+				BinaryFormatDetector.BinaryFormat bf = BinaryFormatDetector.detect(value);
+				String special = BinaryFormatDetector.label(bf);
+				if (special != null) {
+					formatBadge.setText(special);
+					formatBadge.setStyle("-fx-background-color: #2f5d8a; -fx-text-fill: #ffffff; -fx-background-radius: 4; -fx-font-weight: bold; -fx-font-size: 11px;");
+					String info = fqlite.blob.BlobInfo.describe(value, job == null ? null : job.path);
+					formatBadge.setTooltip(new Tooltip(info != null ? info : "Double-click the cell to open it."));
+					btnBinViewer.setDisable(BinaryFormatDetector.isMedia(bf));
+					return;
+				}
 				if (t.equals("BLOB")) {
-					currentFormat = FormatDetector.detect(value);
+					// Core Data inline value: the badge names the format of the content
+					currentFormat = FormatDetector.detect(fqlite.blob.CoreData.content(value));
 					switch (currentFormat) {
 						case PNG, GIF, BMP, JPEG, TIFF, HEIC, PDF, GZIP, AVRO -> {
 							btnBinViewer.setDisable(true);

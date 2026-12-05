@@ -59,6 +59,16 @@ public final class BlobDecoder {
 	private static Object decode(byte[] d, List<String> chain, String[] err, int depth) {
 		if (depth >= Limits.BLOB_DECODE_DEPTH + 2)
 			return d;
+		if (depth == 0 && CoreData.isExternalRef(d)) {
+			chain.add("Core Data (external file)");
+			Map<String, Object> m = new LinkedHashMap<>();
+			m.put("external_file", CoreData.externalUuid(d));
+			return m;
+		}
+		if (depth == 0 && CoreData.isInline(d)) {
+			chain.add("Core Data (inline)");
+			d = CoreData.content(d);
+		}
 		Codecs.Unwrapped u = Codecs.unwrap(d);
 		for (Codecs.Codec c : u.layers())
 			chain.add(c.label);

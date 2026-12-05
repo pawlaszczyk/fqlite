@@ -99,6 +99,17 @@ tasks.register('sendbirdTest', JavaExec) {
     mainClass = 'SendbirdTest'
 }
 
+// BLOB formats added in 5.41: pictures/video/audio, Chromium-encrypted values, DPAPI blobs,
+// Core Data external storage. No GUI; test data in tests/data/blobformats, temporary database.
+tasks.register('blobFormatsTest', JavaExec) {
+    group = 'verification'
+    description = 'Check detection of media BLOBs, Chromium/DPAPI values and Core Data external storage.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'BlobFormatsTest'
+    workingDir = projectDir
+}
+
 // Writes a CASE/UCO JSON-LD sample with the writer of the CASE export (no GUI, no database).
 // Check it with case_validate from case-utils (pip install case-utils).
 tasks.register('caseExportSample', JavaExec) {

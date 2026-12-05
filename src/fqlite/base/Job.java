@@ -3107,21 +3107,7 @@ public class Job {
 					return "<no value>";
 
 				BLOBTYPE type = e.type;
-				String extension = ".bin";
-
-				switch (type) {
-					case AVRO ->  extension = ".avro";
-					case TIFF ->  extension = ".tiff";
-					case BMP  ->  extension = ".bmp";
-					case GIF  ->  extension = ".gif";
-					case PNG  ->  extension = ".png";
-					case JPG  ->  extension = ".jpg";
-					case PDF  ->  extension = ".pdf";
-					case GZIP ->  extension = ".gz";
-					case HEIC ->  extension = ".heic";
-					case PLIST  -> extension = ".plist";
-					case UNKOWN -> 	extension = ".bin";
-				}
+				String extension = type.extension;
 
 				/* CASE: export BLOB data directly to CSV */
 				if (Global.EXPORT_MODE == Global.EXPORT_MODES.TOCSV) {
@@ -3147,7 +3133,7 @@ public class Job {
 
 					if (e != null) {
 						try {
-							Files.write(saveas, e.binary, StandardOpenOption.CREATE);
+							Files.write(saveas, e.content(), StandardOpenOption.CREATE);
 						} catch (IOException ex) {
 							AppLog.error("exportBLOB: could not write file " + saveas + ": " + ex.getMessage());
 							return "<write error>";

@@ -158,7 +158,7 @@ class CustomTooltip extends Tooltip {
 			BLOBElement blob = job.bincache.get(shash);
 			if (blob != null && (blob.type == BLOBTYPE.GIF || blob.type == BLOBTYPE.JPG || blob.type == BLOBTYPE.PNG || blob.type == BLOBTYPE.TIFF  || blob.type == BLOBTYPE.BMP)) {
 
-				Image image = new Image(new ByteArrayInputStream(blob.binary));
+				Image image = new Image(new ByteArrayInputStream(blob.content()));
 				ImageView iv = new ImageView();
 				iv.setImage(image);
 				iv.setFitHeight(64);
@@ -168,6 +168,24 @@ class CustomTooltip extends Tooltip {
 			}
 			else if (blob != null && (blob.type == BLOBTYPE.TIFF || blob.type == BLOBTYPE.PDF || blob.type == BLOBTYPE.HEIC)) {
 				setText("Type: " +  blob.type + "\n Double-Click to view.");
+				setWrapText(true);
+				return;
+			}
+			/* Chromium-/DPAPI-encrypted value, Core Data reference to an external file */
+			String info = blob == null ? null : fqlite.blob.BlobInfo.describe(blob.binary, job == null ? null : job.path);
+			if (info != null) {
+				setGraphic(null);
+				setText(info + (blob.type == BLOBTYPE.COREDATA_EXT ? "\nDouble-Click to open the file." : ""));
+				setWrapText(true);
+				setMaxWidth(560);
+				return;
+			}
+			/* picture (no JavaFX decoder), video, audio */
+			if (blob != null && blob.type.extension.length() > 1 && fqlite.util.BinaryFormatDetector.isMedia(
+					blob.type == BLOBTYPE.JPG ? fqlite.util.BinaryFormatDetector.BinaryFormat.JPEG
+							: fqlite.util.BinaryFormatDetector.BinaryFormat.valueOf(blob.type == BLOBTYPE.UNKOWN ? "BIN" : blob.type.name()))) {
+				setGraphic(null);
+				setText("Type: " + blob.type + " (" + blob.content().length + " bytes)\nDouble-Click to open.");
 				setWrapText(true);
 				return;
 			}

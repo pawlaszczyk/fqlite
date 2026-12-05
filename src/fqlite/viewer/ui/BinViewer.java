@@ -1947,10 +1947,17 @@ public class BinViewer{
         layers = "";
         if (data == null)
             return null;
+        // Core Data inline value: marker byte 0x01 in front of the content
+        String coreData = "";
+        if (fqlite.blob.CoreData.isInline(data)) {
+            data = fqlite.blob.CoreData.content(data);
+            coreData = "Core Data (inline)";
+            layers = coreData;
+        }
         fqlite.blob.Codecs.Unwrapped u = fqlite.blob.Codecs.unwrap(data);
         if (!u.compressed())
             return data;
-        layers = u.chain();
+        layers = coreData.isEmpty() ? u.chain() : coreData + " \u2192 " + u.chain();
         if (u.error() != null)
             showError("Damaged compressed data", u.error() + "\nThe part decoded before the error is shown.");
         return u.data();

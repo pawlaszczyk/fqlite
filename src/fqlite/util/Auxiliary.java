@@ -1393,7 +1393,7 @@ public class Auxiliary {
             if (isVT)
                 display = "..";
             else
-                display += jsonbPreview(value) + sendbirdPreview(value);
+                display += jsonbPreview(value) + sendbirdPreview(value) + infoPreview(value);
             record.add(display);
             storeBLOB(record, blobcolidx, text, value, offsetidx);
             // Keep `raw` 1:1 with `record`: every branch of this method adds
@@ -1447,6 +1447,15 @@ public class Auxiliary {
         return "Sendbird " + json;
     }
 
+    /**
+     * Description of a Chromium-encrypted value, a DPAPI blob or a Core Data reference to an
+     * external file (see {@link fqlite.blob.BlobInfo}), otherwise "".
+     */
+    private String infoPreview(byte[] value) {
+        String s = fqlite.blob.BlobInfo.describe(value, job == null ? null : job.path);
+        return s == null ? "" : s;
+    }
+
     // -------------------------------------------------------------------------
     // BLOB storage & thumbnail generation
     // -------------------------------------------------------------------------
@@ -1476,48 +1485,12 @@ public class Auxiliary {
     private void saveBLOB(String base, String text, byte[] value) {
 
         BinaryFormatDetector.BinaryFormat format = BinaryFormatDetector.detect(value);
-
-        switch (format) {
-            case PNG  -> {
-                job.bincache.put(base, new BLOBElement(value, BLOBTYPE.PNG));
-            }
-            case JPEG -> {
-                job.bincache.put(base,  new BLOBElement(value, BLOBTYPE.JPG));
-            }
-            case PDF  -> {
-                job.bincache.put(base,  new BLOBElement(value, BLOBTYPE.PDF));
-            }
-            case GIF  -> {
-                job.bincache.put(base,  new BLOBElement(value, BLOBTYPE.GIF));
-            }
-            case BMP  -> {
-                job.bincache.put(base,  new BLOBElement(value, BLOBTYPE.BMP));
-            }
-            case TIFF  -> {
-                job.bincache.put(base,  new BLOBElement(value, BLOBTYPE.TIFF));
-            }
-            case HEIC  -> {
-                job.bincache.put(base,  new BLOBElement(value, BLOBTYPE.HEIC));
-            }
-            case PLIST  -> {
-                job.bincache.put(base,  new BLOBElement(value, BLOBTYPE.PLIST));
-            }
-            case GZIP  -> {
-                job.bincache.put(base,  new BLOBElement(value, BLOBTYPE.GZIP));
-            }
-            case AVRO  -> {
-                job.bincache.put(base,  new BLOBElement(value, BLOBTYPE.AVRO));
-            }
-            case JSONB  -> {
-                job.bincache.put(base,  new BLOBElement(value, BLOBTYPE.JSONB));
-            }
-            case SENDBIRD  -> {
-                job.bincache.put(base,  new BLOBElement(value, BLOBTYPE.SENDBIRD));
-            }
-            case BIN  -> {
-                job.bincache.put(base,  new BLOBElement(value, BLOBTYPE.UNKOWN));
-            }
-        }
+        BLOBTYPE type = switch (format) {
+            case JPEG -> BLOBTYPE.JPG;
+            case BIN  -> BLOBTYPE.UNKOWN;
+            default   -> BLOBTYPE.valueOf(format.name());
+        };
+        job.bincache.put(base, new BLOBElement(value, type));
     }
 
     // -------------------------------------------------------------------------
