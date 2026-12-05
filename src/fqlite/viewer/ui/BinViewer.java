@@ -143,6 +143,8 @@ public class BinViewer{
     private boolean                 wasBase64;
     /** content was SQLite binary JSON (JSONB); parsedBytes holds the JSON text, the hex dump the raw bytes */
     private boolean                 wasJsonb;
+    /** content was a serialized Sendbird object; parsedBytes holds the JSON text, the hex dump the raw bytes */
+    private boolean                 wasSendbird;
 
     private FormatDetector.Format   currentFormat = FormatDetector.Format.UNKNOWN;
     private List<ProtoField>        protoFields;
@@ -1109,7 +1111,8 @@ public class BinViewer{
             buildJsonTree(jsonRoot);
             treeView.setShowRoot(true);
             String b64hint = (wasBase64 ? "  [Base64-decoded]" : "") + (layers.isEmpty() ? "" : "  [decompressed: " + layers + "]")
-                    + (wasJsonb ? "  [SQLite JSONB, " + fileBytes.length + " bytes binary]" : "");
+                    + (wasJsonb ? "  [SQLite JSONB, " + fileBytes.length + " bytes binary]" : "")
+                    + (wasSendbird ? "  [serialized Sendbird object, " + fileBytes.length + " bytes]" : "");
             int topCount = switch (jsonRoot.getType()) {
                 case OBJECT -> jsonRoot.getObjectEntries().size();
                 case ARRAY  -> jsonRoot.getArrayElements().size();
@@ -1275,6 +1278,7 @@ public class BinViewer{
         parsedBytes   = null;
         wasBase64     = false;
         wasJsonb      = false;
+        wasSendbird   = false;
         protoFields   = null;
         bplistRoot    = null;
         xmlRoot       = null;
@@ -1959,6 +1963,17 @@ public class BinViewer{
      */
     private void jsonbToJson() {
         wasJsonb = false;
+        wasSendbird = false;
+        // serialized Sendbird object: Base64 JSON with position-XOR (checked on the raw bytes,
+        // the XOR layer hides the Base64 text from the Base64 detection)
+        String sendbird = fqlite.blob.Sendbird.tryJson(fileBytes);
+        if (sendbird != null) {
+            parsedBytes = sendbird.getBytes(StandardCharsets.UTF_8);
+            currentFormat = FormatDetector.Format.JSON;
+            wasBase64 = false;
+            wasSendbird = true;
+            return;
+        }
         if (wasBase64 || parsedBytes == null || !fqlite.blob.Jsonb.isJsonb(parsedBytes))
             return;
         try {
@@ -1972,6 +1987,8 @@ public class BinViewer{
 
     private String formatTitle() {
         String name = FormatDetector.formatName(currentFormat);
+        if (wasSendbird)
+            return "Sendbird (Base64, XOR) \u2192 " + name;
         return wasJsonb ? "SQLite JSONB \u2192 " + name : name;
     }
 

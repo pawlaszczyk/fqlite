@@ -122,10 +122,14 @@ public final class RecoveryResult {
 	/**
 	 * JSON text of a BLOB value stored as SQLite binary JSON (JSONB, written by {@code jsonb()},
 	 * {@code jsonb_set()} etc. since SQLite 3.45). Returns null if the value is not a BLOB or not
-	 * a valid JSONB array/object. The bytes themselves are available unchanged via {@link #getBlob}.
+	 * a valid JSONB array/object. A serialized Sendbird message or channel object (Base64 JSON with
+	 * position-XOR, see {@link fqlite.blob.Sendbird}) is decoded as well. The bytes themselves are
+	 * available unchanged via {@link #getBlob}.
 	 */
 	public String getJson(RecoveredRecord record, int column) {
-		return fqlite.blob.Jsonb.tryJson(getBlob(record, column));
+		byte[] b = getBlob(record, column);
+		String json = fqlite.blob.Jsonb.tryJson(b);
+		return json != null ? json : fqlite.blob.Sendbird.tryJson(b);
 	}
 
 	/** number of records per table and status - a quick overview */

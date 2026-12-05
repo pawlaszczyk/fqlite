@@ -78,6 +78,12 @@ public final class BlobDecoder {
 				chain.add(k != NOT_KEYED ? "bplist (NSKeyedArchiver)" : "bplist");
 				return k != NOT_KEYED ? k : v;
 			}
+			String sb = Sendbird.tryJson(d);
+			if (sb != null) {
+				Object v = fromJson(new JsonParser().parse(sb), 0);
+				chain.add("Sendbird");
+				return v;
+			}
 			if (Jsonb.isJsonb(d)) {
 				Object v = fromJson(new JsonParser().parse(Jsonb.toJson(d)), 0);
 				chain.add("JSONB");

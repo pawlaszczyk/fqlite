@@ -2459,7 +2459,7 @@ public class GUI extends Application {
 							return;
 						BLOBTYPE type = e.type;
 						if (fqlite.blob.Codecs.detect(e.binary) != null || fqlite.blob.TypedStream.isTypedStream(e.binary)
-								|| type == BLOBTYPE.PLIST || type == BLOBTYPE.JSONB) {
+								|| type == BLOBTYPE.PLIST || type == BLOBTYPE.JSONB || type == BLOBTYPE.SENDBIRD) {
 							BinViewer.openBytes(e.binary, table.tablename + " " + col.getText() + " (offset " + off.getValue() + ")");
 							return;
 						}

@@ -1393,7 +1393,7 @@ public class Auxiliary {
             if (isVT)
                 display = "..";
             else
-                display += jsonbPreview(value);
+                display += jsonbPreview(value) + sendbirdPreview(value);
             record.add(display);
             storeBLOB(record, blobcolidx, text, value, offsetidx);
             // Keep `raw` 1:1 with `record`: every branch of this method adds
@@ -1431,6 +1431,20 @@ public class Auxiliary {
         } catch (RuntimeException e) {
             return "";
         }
+    }
+
+    /**
+     * "Sendbird {...}" if the BLOB is a serialized Sendbird message or channel (Base64 JSON,
+     * bytes XORed with their position), otherwise "". The raw bytes stay in the BLOB cache.
+     */
+    static String sendbirdPreview(byte[] value) {
+        String json = fqlite.blob.Sendbird.tryJson(value);
+        if (json == null)
+            return "";
+        json = json.strip().replaceAll("\\s*\\R\\s*", " ");
+        if (json.length() > JSONB_PREVIEW_CHARS)
+            json = json.substring(0, JSONB_PREVIEW_CHARS) + "\u2026";
+        return "Sendbird " + json;
     }
 
     // -------------------------------------------------------------------------
@@ -1496,6 +1510,9 @@ public class Auxiliary {
             }
             case JSONB  -> {
                 job.bincache.put(base,  new BLOBElement(value, BLOBTYPE.JSONB));
+            }
+            case SENDBIRD  -> {
+                job.bincache.put(base,  new BLOBElement(value, BLOBTYPE.SENDBIRD));
             }
             case BIN  -> {
                 job.bincache.put(base,  new BLOBElement(value, BLOBTYPE.UNKOWN));

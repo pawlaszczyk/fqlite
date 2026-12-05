@@ -89,6 +89,16 @@ tasks.register('jsonbTest', JavaExec) {
     mainClass = 'JsonbTest'
 }
 
+// Decoder for serialized Sendbird objects (Base64 JSON with position-XOR), detection and
+// Sendbird BLOBs in recovered records. No GUI; uses a temporary database.
+tasks.register('sendbirdTest', JavaExec) {
+    group = 'verification'
+    description = 'Check the decoder for serialized Sendbird messages/channels.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'SendbirdTest'
+}
+
 // Writes a CASE/UCO JSON-LD sample with the writer of the CASE export (no GUI, no database).
 // Check it with case_validate from case-utils (pip install case-utils).
 tasks.register('caseExportSample', JavaExec) {
