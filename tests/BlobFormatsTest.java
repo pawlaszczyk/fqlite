@@ -233,6 +233,41 @@ public class BlobFormatsTest {
 		for (String t : new String[] { "hello world, hello world", "{\"a\":1,\"b\":[1,2,3]}", "1234567890abcdef" })
 			check(Codecs.detect(t.getBytes(StandardCharsets.UTF_8)) == null, "text taken for Snappy: " + t);
 
+		// 5d. raw deflate holding an NSKeyedArchiver bplist (Core Data Z_MODELCACHE.Z_CONTENT);
+		// synthetic model (Python plistlib + zlib, wbits -15): 3 entities whose relationships point
+		// to each other (cycle) and a chain of 40 objects that each reference the next one twice
+		byte[] mc = Files.readAllBytes(DATA.resolve("modelcache.deflate"));
+		byte[] mcStored = Files.readAllBytes(DATA.resolve("modelcache-stored.deflate"));
+		String mcSha = "58274a5dd17c7ee066372f564fecd9c3a320a254d104c27fcbbbd7e4f02f56dd";
+		for (byte[] v : new byte[][] { mc, mcStored }) {
+			check(Codecs.detect(v) == Codecs.Codec.DEFLATE, "raw deflate not detected");
+			Codecs.Unwrapped u = Codecs.unwrap(v);
+			check(u.error() == null && hex.formatHex(sha.digest(u.data())).equals(mcSha), "raw deflate: " + u.chain() + " " + u.error());
+			long t0 = System.nanoTime();
+			BlobDecoder.Result mr = BlobDecoder.decode(v);
+			check((System.nanoTime() - t0) < 5_000_000_000L, "keyed archive with shared objects: too slow");
+			check(mr.chain().equals("deflate → bplist (NSKeyedArchiver)"), "model cache chain: " + mr.chain());
+			Map<?, ?> model = (Map<?, ?>) mr.value();
+			check("NSManagedObjectModel".equals(model.get("$class")), "model cache root: " + model.get("$class"));
+			List<?> ents = (List<?>) ((Map<?, ?>) model.get("NSEntities")).get("values");
+			check(ents.size() == 3 && ents.stream().allMatch(e -> e instanceof Map<?, ?> em && em.containsKey("NSProperties")),
+					"entities not expanded in the entity list: " + ents);
+			String tree = String.valueOf(mr.value());
+			check(tree.contains("→ #") && tree.contains("NSEntityDescription Contact"), "no reference to an entity: " + tree.substring(0, 200));
+		}
+		check(Codecs.detect(Arrays.copyOfRange(mc, 1, mc.length)) == null, "shifted deflate stream accepted");
+		int dfFp = 0;
+		for (int n = 0; n < 1000000; n++) {
+			byte[] b = new byte[8 + rnd.nextInt(300)];
+			rnd.nextBytes(b);
+			if (Codecs.detect(b) == Codecs.Codec.DEFLATE)
+				dfFp++;
+		}
+		System.out.println("random BLOBs taken for raw deflate: " + dfFp);
+		check(dfFp == 0, "random BLOBs taken for raw deflate: " + dfFp);
+		for (String f : MEDIA.keySet())
+			check(Codecs.detect(Files.readAllBytes(DATA.resolve(f))) != Codecs.Codec.DEFLATE, f + " taken for raw deflate");
+
 		// 5c. text preview: no random binary data shown as text
 		int txFp = 0, txFp16 = 0;
 		for (int n = 0; n < 1000000; n++) {
@@ -271,6 +306,7 @@ public class BlobFormatsTest {
 		rows.put("dpapi", dp);
 		rows.put("opus", Files.readAllBytes(DATA.resolve("sample.opus")));
 		rows.put("firefox-ls", Arrays.copyOf(ls, ls.length));
+		rows.put("modelcache", mc);
 		rows.put("text-utf8", "Thu Jul 02 2026 09:55:59 GMT+0200 (Mitteleuropäische Sommerzeit)".getBytes(StandardCharsets.UTF_8));
 		rows.put("text-utf16", "Zuletzt besucht:\nStartseite".getBytes(StandardCharsets.UTF_16LE));
 		rows.put("text-short", "X\0".getBytes(StandardCharsets.US_ASCII));
@@ -295,6 +331,7 @@ public class BlobFormatsTest {
 		expected.put("opus", "[BLOB-0] ");
 		String lsText = new String(Codecs.unwrap(ls).data(), StandardCharsets.UTF_8);
 		expected.put("firefox-ls", "[BLOB-0] Snappy → " + lsText.substring(0, 200) + "…");
+		expected.put("modelcache", "[BLOB-0] deflate → NSManagedObjectModel (Core Data model): 3 entities (Call, Contact, Handle)");
 		expected.put("text-utf8", "[BLOB-0] Thu Jul 02 2026 09:55:59 GMT+0200 (Mitteleuropäische Sommerzeit)");
 		expected.put("text-utf16", "[BLOB-0] (UTF-16LE) Zuletzt besucht: Startseite");
 		expected.put("text-short", "[BLOB-0] ");
@@ -313,7 +350,7 @@ public class BlobFormatsTest {
 			w.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
 		}
 
-		System.out.println(failures == 0 ? "BlobFormatsTest: all checks passed (" + MEDIA.size() + " media samples, " + snappy.size() + " Snappy vectors)" : "BlobFormatsTest: " + failures + " failure(s)");
+		System.out.println(failures == 0 ? "BlobFormatsTest: all checks passed (" + MEDIA.size() + " media samples, " + snappy.size() + " Snappy vectors, 2 model caches)" : "BlobFormatsTest: " + failures + " failure(s)");
 		System.exit(failures == 0 ? 0 : 1);
 	}
 }

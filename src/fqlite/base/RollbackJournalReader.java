@@ -315,6 +315,16 @@ public class RollbackJournalReader {
      *
      * @return int success
      */
+    /** owner (table or index) of the current page from the journal analysis, or null */
+    private String ownerName() {
+        String tname = null;
+        if (records != null)
+            for (RollbackjournalAnalyzer.PageRecord re : records)
+                if (re.pageNumber() == pagenumber_maindb)
+                    tname = re.ownerName();
+        return tname;
+    }
+
     public int analyzePage(int page, int originalpagenumber, int pageoffset) {
 
         withoutROWID = false;
@@ -377,6 +387,11 @@ public class RollbackJournalReader {
         } else if (type == 10) {
             //	AppLog.info("Index leaf page " + pagenumber_rol);
             withoutROWID = true;
+        } else if (type == 2) {
+            // interior cells of an index b-tree hold records too (index or WITHOUT ROWID table)
+            if (!job.isIndexTree(pagenumber_maindb, ownerName()))
+                return -1;
+            withoutROWID = true;
 
             //	} else {
             //AppLog.info("Data page " + pagenumber_rol+ " Offset: " + (rollbackjournal.position() - ps));
@@ -418,7 +433,9 @@ public class RollbackJournalReader {
         job.numberofcells.addAndGet(cp);
         if (0 == cp) AppLog.debug(" Page seems to be dropped. No cell entries.");
 
-        int headerend = 8 + (cp * 2);
+        // interior pages (2, 5) have a 12-byte header: + right-most child pointer
+        boolean interior = type == 2 || type == 5;
+        int headerend = (interior ? 12 : 8) + (cp * 2);
         visit.set(0, headerend);
 
         /***************************************************************
@@ -434,7 +451,7 @@ public class RollbackJournalReader {
 
             // address of the next cell pointer
             byte[] pointer = new byte[2];
-            if (type == 5) buffer.position(12 + 2 * i);
+            if (interior) buffer.position(12 + 2 * i);
             else buffer.position(8 + 2 * i);
             buffer.get(pointer);
             ByteBuffer celladdr = ByteBuffer.wrap(pointer);
@@ -447,6 +464,14 @@ public class RollbackJournalReader {
             }
             last = celloff;
             String hls = Auxiliary.Int2Hex(celloff);
+
+            // interior index cell: 4-byte left child pointer in front of the record
+            if (type == 2) {
+                if (celloff < headerend || celloff + 4 > buffer.limit())
+                    continue;
+                visit.set(celloff, celloff + 4);
+                celloff += 4;
+            }
 
             AppLog.debug(page + " -> " + celloff + " " + "0" + hls);
             hls.trim();

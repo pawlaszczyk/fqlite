@@ -551,6 +551,16 @@ public class WALReader{
 	 * 
 	 * @return int success
 	 */
+	/** owner (table or index) of the frame's page from the WAL analysis, or null */
+	private String ownerName(WALFrame frame) {
+		String tname = null;
+		if (frames != null)
+			for (WALAnalyzer.FrameInfo fr : frames)
+				if (fr.pageNumber() == frame.pagenumber)
+					tname = fr.ownerName();
+		return tname;
+	}
+
 	public int analyzePage(WALFrame frame) {
 		
 		withoutROWID = false;
@@ -611,9 +621,10 @@ public class WALReader{
 		}
 		else if (type == 2){
 			AppLog.debug("WAL Internal Index page " + pagenumber_wal);
-			//System.out.println("WAL Internal Index page " + pagenumber_wal);
-			//System.out.println("WALReader:analyzePage() -> Internal index page found" + pagenumber_wal);
-			return -1;
+			// interior cells of an index b-tree hold records too (index or WITHOUT ROWID table)
+			if (!job.isIndexTree(pagenumber_maindb, ownerName(frame)))
+				return -1;
+			withoutROWID = true;
 		}	
 		else if (type == 5) {
 			AppLog.info("WAL Internal Table page " + pagenumber_wal);
@@ -668,7 +679,9 @@ public class WALReader{
 		if (0 == cp)
 			AppLog.debug(" Page seems to be dropped. No cell entries.");
 
-		int headerend = 8 + (cp * 2);
+		// interior pages (2, 5) have a 12-byte header: + right-most child pointer
+		boolean interior = type == 2 || type == 5;
+		int headerend = (interior ? 12 : 8) + (cp * 2);
 		visit.set(0, headerend);
 		
 		/***************************************************************
@@ -684,9 +697,12 @@ public class WALReader{
 
 			// address of the next cell pointer
 			byte[] pointer = new byte[2];
-			if (type == 5)
-				buffer.position(12 + 2 * i);
-			else {
+			if (interior) {
+				if (12 + 2 * i + 2 <= buffer.limit())
+					buffer.position(12 + 2 * i);
+				else
+					continue;
+			} else {
 				// bounds check against the cell pointer slot itself - the old check used
 				// buffer.position(), which readRecord() leaves at the end of the previous
 				// cell, so every cell after the first one of a page was skipped
@@ -711,6 +727,14 @@ public class WALReader{
 			}
 			last = celloff;
 			String hls = Auxiliary.Int2Hex(celloff); 
+
+			// interior index cell: 4-byte left child pointer in front of the record
+			if (type == 2) {
+				if (celloff < headerend || celloff + 4 > buffer.limit())
+					continue;
+				visit.set(celloff, celloff + 4);
+				celloff += 4;
+			}
 
 			// List, not LinkedList: holds DataRow.line()/.hexdump(), now
 			// ArrayList-backed for the dominant readRecord() path.

@@ -211,6 +211,24 @@ public class Job {
 	public List<IndexDescriptor> indices = new ArrayList<IndexDescriptor>();
 	public AtomicInteger runningTasks = new AtomicInteger();
 
+	/**
+	 * @param page page number in the database file (0 / out of range: unknown)
+	 * @param name owner name as known from the WAL / journal analysis (may be null)
+	 * @return true if the page belongs to an index b-tree: an index or a WITHOUT ROWID table
+	 */
+	public boolean isIndexTree(int page, String name) {
+		AbstractDescriptor d = pages != null && page > 0 && page < pages.length ? pages[page] : null;
+		if (d == null && name != null) {
+			for (TableDescriptor t : headers)
+				if (name.equals(t.tblname))
+					d = t;
+			for (IndexDescriptor i : indices)
+				if (name.equals(i.idxname))
+					d = i;
+		}
+		return d != null && (d instanceof IndexDescriptor || !d.ROWID);
+	}
+
 	/** completed when the import (database, journal and WAL) is finished - used to open a case */
 	public final java.util.concurrent.CompletableFuture<Job> importDone = new java.util.concurrent.CompletableFuture<>();
 	int tablematch = 0;

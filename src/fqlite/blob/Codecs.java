@@ -14,7 +14,8 @@ import fqlite.base.Limits;
 /**
  * Recognises compressed BLOB content by its signature and removes the compression - also
  * several nested layers (e.g. gzip inside zstd). Supported: gzip, zlib, zstd, LZ4 (frame,
- * legacy frame, Apple "bv41"), LZFSE/LZVN (Apple "bvx*"), Snappy (raw and framed).
+ * legacy frame, Apple "bv41"), LZFSE/LZVN (Apple "bvx*"), Snappy (raw and framed) and raw
+ * deflate (no header, e.g. Core Data {@code Z_MODELCACHE.Z_CONTENT}) when it holds a binary plist.
  */
 public final class Codecs {
 
@@ -22,7 +23,7 @@ public final class Codecs {
 	}
 
 	public enum Codec {
-		GZIP("gzip"), ZLIB("zlib"), ZSTD("zstd"), LZ4("LZ4"), LZ4_APPLE("LZ4 (Apple)"), LZFSE("LZFSE/LZVN"), SNAPPY("Snappy");
+		GZIP("gzip"), ZLIB("zlib"), ZSTD("zstd"), LZ4("LZ4"), LZ4_APPLE("LZ4 (Apple)"), LZFSE("LZFSE/LZVN"), SNAPPY("Snappy"), DEFLATE("deflate");
 
 		public final String label;
 
@@ -70,6 +71,9 @@ public final class Codecs {
 		// checked before the weak zlib header (Firefox LocalStorage)
 		if (Snappy.isRaw(d))
 			return Codec.SNAPPY;
+		// raw deflate has no header at all: only taken if the start inflates to a binary plist
+		if (isDeflatedBPlist(d))
+			return Codec.DEFLATE;
 		// zlib: CM = 8 (deflate), window <= 32K, no preset dictionary, header checksum
 		if ((b0 & 0x0F) == 8 && (b0 >>> 4) <= 7 && (b1 & 0x20) == 0 && ((b0 << 8) | b1) % 31 == 0)
 			return Codec.ZLIB;
@@ -79,7 +83,8 @@ public final class Codecs {
 	public static byte[] decompress(Codec c, byte[] d, long limit) {
 		return switch (c) {
 		case GZIP -> stream(new GzipSafe(d), limit);
-		case ZLIB -> inflate(d, limit);
+		case ZLIB -> inflate(d, limit, false);
+		case DEFLATE -> inflate(d, limit, true);
 		case ZSTD -> Zstd.decompress(d, limit);
 		case LZ4 -> Lz4.frame(d, limit);
 		case LZ4_APPLE -> Lz4.apple(d, limit);
@@ -121,23 +126,75 @@ public final class Codecs {
 		return new Unwrapped(layers, cur, error);
 	}
 
-	private static byte[] inflate(byte[] d, long limit) {
-		Inflater inf = new Inflater();
+	private static final byte[] BPLIST = { 'b', 'p', 'l', 'i', 's', 't' };
+
+	/**
+	 * Raw deflate stream (RFC 1951, no zlib/gzip header) whose first bytes inflate to
+	 * {@code bplist}. Apple writes Core Data model caches this way. Without a signature of its
+	 * own, raw deflate is only accepted with this 6-byte check of the decompressed data.
+	 */
+	static boolean isDeflatedBPlist(byte[] d) {
+		if (d == null || d.length < 8)
+			return false;
+		int btype = (d[0] >>> 1) & 3;
+		if (btype == 3) // reserved block type
+			return false;
+		if (btype == 0) { // stored block: LEN, NLEN, then the data itself
+			int len = (d[1] & 0xFF) | (d[2] & 0xFF) << 8, nlen = (d[3] & 0xFF) | (d[4] & 0xFF) << 8;
+			if ((len ^ 0xFFFF) != nlen || d.length < 5 + BPLIST.length)
+				return false;
+			for (int i = 0; i < BPLIST.length; i++)
+				if (d[5 + i] != BPLIST[i])
+					return false;
+			return true;
+		}
+		Inflater inf = new Inflater(true);
+		try {
+			inf.setInput(d, 0, Math.min(d.length, 4096));
+			byte[] head = new byte[BPLIST.length];
+			int n = 0;
+			while (n < head.length) {
+				int k = inf.inflate(head, n, head.length - n);
+				if (k == 0)
+					return false;
+				n += k;
+			}
+			for (int i = 0; i < BPLIST.length; i++)
+				if (head[i] != BPLIST[i])
+					return false;
+			return true;
+		} catch (DataFormatException e) {
+			return false;
+		} finally {
+			inf.end();
+		}
+	}
+
+	private static byte[] inflate(byte[] d, long limit, boolean raw) {
+		String name = raw ? "deflate" : "zlib";
+		Inflater inf = new Inflater(raw);
 		ByteSink out = new ByteSink(d.length * 4, limit);
 		try {
 			inf.setInput(d);
 			byte[] buf = new byte[65536];
+			boolean dummy = false;
 			while (!inf.finished()) {
 				int n = inf.inflate(buf);
 				if (n == 0) {
+					// raw ("nowrap") mode may need one extra byte to finish (see Inflater)
+					if (raw && inf.needsInput() && !dummy) {
+						inf.setInput(new byte[1]);
+						dummy = true;
+						continue;
+					}
 					if (inf.needsInput() || inf.needsDictionary())
-						throw new DecodeException("zlib: truncated or needs a dictionary", out.toArray());
+						throw new DecodeException(name + ": truncated or needs a dictionary", out.toArray());
 				}
 				out.put(buf, 0, n);
 			}
 			return out.toArray();
 		} catch (DataFormatException e) {
-			throw new DecodeException("zlib: " + e.getMessage(), out.toArray());
+			throw new DecodeException(name + ": " + e.getMessage(), out.toArray());
 		} finally {
 			inf.end();
 		}

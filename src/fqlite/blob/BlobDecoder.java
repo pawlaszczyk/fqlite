@@ -394,28 +394,47 @@ public final class BlobDecoder {
 		List<Object> objs = (List<Object>) m.get("$objects");
 		Map<String, Object> top = (Map<String, Object>) m.get("$top");
 		Map<String, Object> r = new LinkedHashMap<>();
+		Keyed ctx = new Keyed(objs, top.values());
 		for (Map.Entry<String, Object> e : top.entrySet())
-			r.put(e.getKey(), resolve(e.getValue(), objs, new ArrayList<>(), 0));
+			r.put(e.getKey(), resolve(e.getValue(), ctx, new ArrayList<>(), 0));
 		if (r.size() == 1 && r.containsKey("root"))
 			return r.get("root");
 		return r;
 	}
 
 	@SuppressWarnings("unchecked")
-	private static Object resolve(Object v, List<Object> objs, List<Long> path, int depth) {
-		if (depth > 64)
+	private static Object resolve(Object v, Keyed ctx, List<Long> path, int depth) {
+		if (depth > 64 || --ctx.budget < 0)
 			return "…";
+		List<Object> objs = ctx.objs;
 		if (v instanceof Uid u) {
 			if (u.value < 0 || u.value >= objs.size())
 				return "<invalid " + u + ">";
 			if (path.contains(u.value))
 				return "<cyclic reference " + u + ">";
+			// an object referenced several times is expanded once, later references point to it
+			// (Core Data models reference entities from every relationship: without this the
+			// tree grows exponentially)
+			Object done = ctx.shared.get(u.value);
+			if (done != null)
+				return done instanceof Map<?, ?> dm ? reference(u.value, dm) : done;
+			// expanded where it is closest to the root (e.g. an entity in the entity list, not in
+			// the first relationship pointing to it): deeper references point to it
+			if (ctx.isShared(u.value) && path.size() > ctx.minDepth[(int) u.value] && objs.get((int) u.value) instanceof Map<?, ?> om
+					&& generic(om, objs))
+				return reference(u.value, om, objs);
 			path.add(u.value);
 			try {
 				Object o = objs.get((int) u.value);
 				if ("$null".equals(o))
 					return null;
-				return resolve(o, objs, path, depth + 1);
+				Object r = resolve(o, ctx, path, depth + 1);
+				if (r instanceof Map<?, ?> rm && rm.containsKey("$class") && o instanceof Map && u.value < ctx.refs.length
+						&& ctx.refs[(int) u.value] > 1) {
+					((Map<String, Object>) rm).put("$id", "#" + u.value);
+					ctx.shared.put(u.value, rm);
+				}
+				return r;
 			} finally {
 				path.remove(path.size() - 1);
 			}
@@ -423,7 +442,7 @@ public final class BlobDecoder {
 		if (v instanceof List<?> l) {
 			List<Object> r = new ArrayList<>();
 			for (Object o : l)
-				r.add(resolve(o, objs, path, depth + 1));
+				r.add(resolve(o, ctx, path, depth + 1));
 			return r;
 		}
 		if (!(v instanceof Map<?, ?> mm))
@@ -439,26 +458,26 @@ public final class BlobDecoder {
 				if (m.get("NS.keys") instanceof List<?> ks && m.get("NS.objects") instanceof List<?> vs) {
 					Map<String, Object> r = new LinkedHashMap<>();
 					for (int i = 0; i < Math.min(ks.size(), vs.size()); i++)
-						r.put(String.valueOf(resolve(ks.get(i), objs, path, depth + 1)), resolve(vs.get(i), objs, path, depth + 1));
+						r.put(String.valueOf(resolve(ks.get(i), ctx, path, depth + 1)), resolve(vs.get(i), ctx, path, depth + 1));
 					return r;
 				}
 				break;
 			}
 			case "NSArray", "NSMutableArray", "NSSet", "NSMutableSet", "NSOrderedSet", "NSMutableOrderedSet":
 				if (m.get("NS.objects") instanceof List<?> l)
-					return resolve(l, objs, path, depth + 1);
+					return resolve(l, ctx, path, depth + 1);
 				break;
 			case "NSString", "NSMutableString":
 				if (m.containsKey("NS.string"))
-					return resolve(m.get("NS.string"), objs, path, depth + 1);
+					return resolve(m.get("NS.string"), ctx, path, depth + 1);
 				if (m.get("NS.bytes") instanceof byte[] b)
 					return new String(b, StandardCharsets.UTF_8);
 				break;
 			case "NSData", "NSMutableData":
 				if (m.containsKey("NS.data"))
-					return resolve(m.get("NS.data"), objs, path, depth + 1);
+					return resolve(m.get("NS.data"), ctx, path, depth + 1);
 				if (m.containsKey("NS.bytes"))
-					return resolve(m.get("NS.bytes"), objs, path, depth + 1);
+					return resolve(m.get("NS.bytes"), ctx, path, depth + 1);
 				break;
 			case "NSDate":
 				if (m.get("NS.time") instanceof Number t)
@@ -472,15 +491,15 @@ public final class BlobDecoder {
 				break;
 			case "NSURL":
 				if (m.containsKey("NS.relative")) {
-					Object base = resolve(m.get("NS.base"), objs, path, depth + 1), rel = resolve(m.get("NS.relative"), objs, path, depth + 1);
+					Object base = resolve(m.get("NS.base"), ctx, path, depth + 1), rel = resolve(m.get("NS.relative"), ctx, path, depth + 1);
 					return base == null ? rel : base + "" + rel;
 				}
 				break;
 			case "NSAttributedString", "NSMutableAttributedString": {
 				Map<String, Object> r = new LinkedHashMap<>();
-				r.put("text", resolve(m.get("NSString"), objs, path, depth + 1));
+				r.put("text", resolve(m.get("NSString"), ctx, path, depth + 1));
 				if (m.containsKey("NSAttributes"))
-					r.put("attributes", resolve(m.get("NSAttributes"), objs, path, depth + 1));
+					r.put("attributes", resolve(m.get("NSAttributes"), ctx, path, depth + 1));
 				return r;
 			}
 			default:
@@ -492,8 +511,117 @@ public final class BlobDecoder {
 			r.put("$class", cls);
 		for (Map.Entry<String, Object> e : m.entrySet())
 			if (!e.getKey().equals("$class"))
-				r.put(e.getKey(), resolve(e.getValue(), objs, path, depth + 1));
+				r.put(e.getKey(), resolve(e.getValue(), ctx, path, depth + 1));
 		return r;
+	}
+
+	/** state of one NSKeyedArchiver resolution */
+	private static final class Keyed {
+		final List<Object> objs;
+		/** number of references to each object */
+		final int[] refs;
+		/** objects referenced more than once and already expanded */
+		final Map<Long, Object> shared = new java.util.HashMap<>();
+		/** at most this many values are produced (protection against huge or hostile archives) */
+		int budget = 200_000;
+
+		/** fewest object references from the root to each object */
+		final int[] minDepth;
+
+		Keyed(List<Object> objs, java.util.Collection<Object> top) {
+			this.objs = objs;
+			refs = new int[objs.size()];
+			List<List<Integer>> children = new ArrayList<>(objs.size());
+			for (Object o : objs) {
+				List<Integer> c = new ArrayList<>();
+				uids(o, c, 0);
+				for (int id : c)
+					refs[id]++;
+				children.add(c);
+			}
+			minDepth = new int[objs.size()];
+			java.util.Arrays.fill(minDepth, Integer.MAX_VALUE);
+			java.util.ArrayDeque<Integer> queue = new java.util.ArrayDeque<>();
+			List<Integer> roots = new ArrayList<>();
+			for (Object t : top)
+				uids(t, roots, 0);
+			for (int id : roots)
+				if (minDepth[id] == Integer.MAX_VALUE) {
+					minDepth[id] = 0;
+					queue.add(id);
+				}
+			while (!queue.isEmpty()) {
+				int id = queue.poll();
+				for (int c : children.get(id))
+					if (minDepth[c] == Integer.MAX_VALUE) {
+						minDepth[c] = minDepth[id] + 1;
+						queue.add(c);
+					}
+			}
+		}
+
+		boolean isShared(long id) {
+			return id >= 0 && id < refs.length && refs[(int) id] > 1;
+		}
+
+		/** the object references (UIDs, without {@code $class}) contained in {@code o} */
+		private void uids(Object o, List<Integer> out, int depth) {
+			if (depth > 8)
+				return;
+			if (o instanceof Uid u) {
+				if (u.value >= 0 && u.value < refs.length)
+					out.add((int) u.value);
+			} else if (o instanceof List<?> l) {
+				for (Object x : l)
+					uids(x, out, depth + 1);
+			} else if (o instanceof Map<?, ?> m) {
+				for (Map.Entry<?, ?> e : m.entrySet())
+					if (!"$class".equals(e.getKey()))
+						uids(e.getValue(), out, depth + 1);
+			}
+		}
+	}
+
+	/** classes that {@link #resolve} turns into plain values, lists or maps (no "$class", no "$id") */
+	private static final java.util.Set<String> PLAIN = java.util.Set.of("NSDictionary", "NSMutableDictionary", "NSArray", "NSMutableArray",
+			"NSSet", "NSMutableSet", "NSOrderedSet", "NSMutableOrderedSet", "NSString", "NSMutableString", "NSData", "NSMutableData", "NSDate",
+			"NSUUID", "NSURL", "NSAttributedString", "NSMutableAttributedString");
+
+	/** true if the raw archive object is resolved into a map with "$class" (can carry an "$id") */
+	private static boolean generic(Map<?, ?> raw, List<Object> objs) {
+		if (!(raw.get("$class") instanceof Uid cu) || cu.value < 0 || cu.value >= objs.size()
+				|| !(objs.get((int) cu.value) instanceof Map<?, ?> cm) || !(cm.get("$classname") instanceof String c))
+			return false;
+		return !PLAIN.contains(c);
+	}
+
+	/** reference to an object that is expanded elsewhere (raw archive object) */
+	private static String reference(long id, Map<?, ?> raw, List<Object> objs) {
+		Map<String, Object> m = new LinkedHashMap<>();
+		if (raw.get("$class") instanceof Uid cu && cu.value >= 0 && cu.value < objs.size() && objs.get((int) cu.value) instanceof Map<?, ?> cm
+				&& cm.get("$classname") instanceof String c)
+			m.put("$class", c);
+		for (Map.Entry<?, ?> e : raw.entrySet()) {
+			Object v = e.getValue();
+			if (v instanceof Uid u && u.value >= 0 && u.value < objs.size())
+				v = objs.get((int) u.value);
+			if (v instanceof String str)
+				m.put(String.valueOf(e.getKey()), str);
+		}
+		return reference(id, m);
+	}
+
+	/** "→ #12 NSEntityDescription Call": reference to an object expanded elsewhere */
+	private static String reference(long id, Map<?, ?> m) {
+		StringBuilder sb = new StringBuilder("\u2192 #").append(id);
+		if (m.get("$class") instanceof String c)
+			sb.append(' ').append(c);
+		for (String k : new String[] { "NSEntityName", "NSPropertyName", "NSName", "name", "NS.name" })
+			if (m.get(k) instanceof String n) {
+				sb.append(' ').append(n);
+				break;
+			}
+		return sb.toString();
 	}
 
 	// ------------------------------------------------------------------ JSON

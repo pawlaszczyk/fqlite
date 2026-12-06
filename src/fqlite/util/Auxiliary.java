@@ -1394,7 +1394,7 @@ public class Auxiliary {
                 display = "..";
             else
                 {
-                String preview = jsonbPreview(value) + sendbirdPreview(value) + snappyPreview(value) + infoPreview(value);
+                String preview = jsonbPreview(value) + sendbirdPreview(value) + snappyPreview(value) + deflatePreview(value) + infoPreview(value);
                 display += preview.isEmpty() ? textPreview(value) : preview;
             }
             record.add(display);
@@ -1462,6 +1462,29 @@ public class Auxiliary {
         if (pt == null)
             return "Snappy (" + u.data().length + " bytes)";
         return "Snappy \u2192 " + (pt.utf16() ? "(UTF-16LE) " : "") + shorten(pt.text());
+    }
+
+    /**
+     * "deflate → NSManagedObjectModel: 5 entities (A, B, …)" for a binary plist compressed with
+     * raw deflate - Core Data writes its model cache ({@code Z_MODELCACHE.Z_CONTENT}) this way as
+     * an NSKeyedArchiver archive. Other archives show the compact content. Otherwise "".
+     */
+    static String deflatePreview(byte[] value) {
+        if (value == null || fqlite.blob.Codecs.detect(value) != fqlite.blob.Codecs.Codec.DEFLATE)
+            return "";
+        fqlite.blob.BlobDecoder.Result r = fqlite.blob.BlobDecoder.decode(value);
+        String head = "deflate \u2192 ";
+        if (r.value() instanceof java.util.Map<?, ?> m && "NSManagedObjectModel".equals(m.get("$class"))) {
+            java.util.List<String> names = new java.util.ArrayList<>();
+            if (m.get("NSEntities") instanceof java.util.Map<?, ?> e && e.get("values") instanceof java.util.List<?> l)
+                for (Object o : l)
+                    if (o instanceof java.util.Map<?, ?> em && em.get("NSEntityName") instanceof String n)
+                        names.add(n);
+            return shorten(head + "NSManagedObjectModel (Core Data model): " + names.size() + " entities ("
+                    + String.join(", ", names) + ")");
+        }
+        String sum = fqlite.blob.BlobDecoder.summary(r);
+        return sum == null ? head + r.format() : shorten(head + sum);
     }
 
     /**
