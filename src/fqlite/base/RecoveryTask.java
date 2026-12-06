@@ -172,8 +172,8 @@ public class RecoveryTask implements Runnable {
 				if(pagenumber == 1)
 					return 0;
 			}
-			else if (type == 10) {
-				AppLog.debug("Index leaf page " + pagenumber);
+			else if (type == 10 || type == 2) {
+				AppLog.debug("Index page " + pagenumber);
 				// note: WITHOUT ROWID tables are saved here.
 				withoutROWID=true;
 			} else {
@@ -225,7 +225,9 @@ public class RecoveryTask implements Runnable {
 			if (0 == cp)
 				AppLog.debug(" Page seems to be dropped. No cell entries.");
 
-			int pageheaderend = 8 + (cp * 2);
+			// interior pages (2, 5) have a 12-byte header: + right-most child pointer
+			boolean interior = type == 2 || type == 5;
+			int pageheaderend = (interior ? 12 : 8) + (cp * 2);
 			visit.set(0, pageheaderend);
 
 			boolean celltower_table = false;
@@ -419,12 +421,16 @@ public class RecoveryTask implements Runnable {
 			 */
 			int last = 0;
 
+			// interior index page: only an index or a WITHOUT ROWID table (or a freelist/unassigned page) owns one
+			AbstractDescriptor owner = job.pages[pagenumber];
+			boolean indexTree = owner == null || owner instanceof IndexDescriptor || !owner.ROWID;
+
 			/* go on with the cell pointer array */
 			for (int i = 0; i < cp; i++) {
 
 				// address of the next cell pointer
 				byte[] pointer = new byte[2];
-				if (type == 5)
+				if (interior)
 					buffer.position(12+2*i);
 				else
 					buffer.position(8+2*i);
@@ -454,11 +460,22 @@ public class RecoveryTask implements Runnable {
 				 * the resulting exception skipped all following cells AND the carving of the page.
 				 * Invalid pointers are skipped; the unreferenced cells are found by carving (STEP 3).
 				 */
-				int pointerArrayEnd = (type == 5 ? 12 : 8) + 2 * cp;
+				int pointerArrayEnd = (interior ? 12 : 8) + 2 * cp;
 				if (celloff < pointerArrayEnd || celloff > pagesize - 4) {
 					AppLog.info("Possible manipulation: invalid cell pointer " + celloff + " (cell " + i
 							+ ") on page " + pagenumber + " - skipped.");
 					continue;
+				}
+
+				/*
+				 * Interior index page: in an index b-tree (index or WITHOUT ROWID table) the
+				 * interior cells hold records too, after the 4-byte left child pointer.
+				 */
+				if (type == 2) {
+					if (!indexTree)
+						break;   // page assigned to a rowid table (wrong assignment): its cells are carved below
+					visit.set(celloff, celloff + 4);
+					celloff += 4;
 				}
 
 				DataRow row;

@@ -1,6 +1,7 @@
 package fqlite.parser;
 
 import java.util.ArrayList;
+import java.util.regex.Pattern;
 
 import fqlite.base.Job;
 import fqlite.descriptor.IndexDescriptor;
@@ -41,8 +42,7 @@ public class SQLiteSchemaParser {
 
 		boolean rowid = true;
 		
-		int indexrowid = sql.indexOf("WITHOUT ROWID");
-		if (indexrowid != -1) {
+		if (isWithoutRowid(sql)) {
 			AppLog.debug(" attention: component " + tablename + " is defined as WITHOUT ROWID");
 			rowid = false;
 		}	
@@ -146,6 +146,18 @@ public class SQLiteSchemaParser {
 			
 	}
 
+
+	/** table option "WITHOUT ROWID": keywords are case-insensitive and may be separated by any whitespace */
+	private static final Pattern WITHOUT_ROWID = Pattern.compile("\\bWITHOUT\\s+ROWID\\b", Pattern.CASE_INSENSITIVE);
+
+	/**
+	 * @param sql CREATE TABLE statement
+	 * @return true if the table is declared WITHOUT ROWID (in any letter case, e.g. Firefox writes
+	 *         {@code ) without ROWID})
+	 */
+	public static boolean isWithoutRowid(String sql) {
+		return sql != null && WITHOUT_ROWID.matcher(sql).find();
+	}
 
 	/**
 	 * Entfernt einzeilige SQL-Kommentare (-- ...) aus einem SQL-String.

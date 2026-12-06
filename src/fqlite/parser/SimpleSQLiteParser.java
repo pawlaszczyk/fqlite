@@ -251,7 +251,7 @@ public class SimpleSQLiteParser {
         	
         },tree);
 	
-		tds = new TableDescriptor(tablename,stmt,sqltypes,coltypes,colnames,colconstraints,tableconstraint,null,stmt.contains("WITHOUT ROWID"));
+		tds = new TableDescriptor(tablename,stmt,sqltypes,coltypes,colnames,colconstraints,tableconstraint,null,SQLiteSchemaParser.isWithoutRowid(SQLiteSchemaParser.removeSingleLineComments(stmt)));
 		
 		tds.setVirtual(true);
 		if (null!=modulname)
@@ -594,7 +594,7 @@ public class SimpleSQLiteParser {
                 }
 	        		
   
-        		tds = new TableDescriptor(tablename,stmt,sqltypes,coltypes,colnames,colconstraints,tableconstraint,pattern,stmt.contains("WITHOUT ROWID"));
+        		tds = new TableDescriptor(tablename,stmt,sqltypes,coltypes,colnames,colconstraints,tableconstraint,pattern,SQLiteSchemaParser.isWithoutRowid(SQLiteSchemaParser.removeSingleLineComments(stmt)));
 
         	}
         	

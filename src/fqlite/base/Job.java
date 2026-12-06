@@ -4668,13 +4668,15 @@ public class Job {
 		 * table b-tree pages (5, 13) belong to a table, only index b-tree pages (2, 10) to an index.
 		 */
 		boolean isTable = !(td instanceof IndexDescriptor);
+		// a WITHOUT ROWID table is stored as an index b-tree (pages 2/10)
+		boolean tableTree = isTable && td.ROWID;
 		// typ 0: page of a dropped table / cleared page (freelist trunk, zeroed header) - keep the
 		// assignment, the page is carved with this table's schema later (RecoveryTask, type 0)
-		boolean typeOk  = typ == 0 || (isTable ? (typ == 5 || typ == 13) : (typ == 2 || typ == 10));
+		boolean typeOk  = typ == 0 || (tableTree ? (typ == 5 || typ == 13) : (typ == 2 || typ == 10));
 		if (!typeOk) {
 			AppLog.info("Possible manipulation: page " + root + " (page type " + typ + ") is referenced by "
 					+ (isTable ? "table " : "index ") + td.getName() + " but is no "
-					+ (isTable ? "table" : "index") + " b-tree page - ignored.");
+					+ (tableTree ? "table" : "index") + " b-tree page - ignored.");
 			return;
 		}
 		pages[root] = td;
