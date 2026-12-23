@@ -423,3 +423,29 @@ The first time you use this feature, you will be prompted to specify the path to
 </p>
 
 After accepting the change, the Text2SQL function can then be used in FQLite.
+
+## Benchmark
+
+### Tool comparison 2026: eight recovery tools
+
+In a new, fully reproducible benchmark, **FQLite** and seven other open-source recovery tools (`sqlite4n6`, `DC3 SQLite Dissect`, `bring2lite`, `SQLite GUI Analyzer`, `NFI xsqlite`, `sqlite_extract`, and SQLite's built-in `.recover`) were run on the complete **SQLite Forensic Corpus** [1] – 94 databases including all nine anti-forensic categories – and on the false-positive scenarios of Lee et al. (2025). All tools were scored by the same code against the ground truth of the corpus.
+
+> **Bar chart:** Share of deleted records recovered and of live rows recovered from manipulated databases, for eight SQLite recovery tools.  
+> **Figure:** Deleted records recovered (recall, 234 recoverable records in categories 0A–0E) and live rows recovered from manipulated databases (5,873 rows in categories 11–19).
+
+FQLite recovered **232 of 234** deleted records without a single false positive, recovered **98.2 %** of the live data in manipulated files, and completed every run without crash, time-out, or memory exhaustion. The benchmark also revealed defects in FQLite itself; they are fixed in **release 5.11**.
+
+| Tool | Recall (deleted) | Precision (false positives) | Live data (manipulated) | Failed runs (of 94) |
+| :--- | :---: | :---: | :---: | :---: |
+| **FQLite** | **0.991** | **1.000 (0)** | **98.2 %** | **0** |
+| SQLite GUI Analyzer | 0.991 | 0.996 (1) | 95.5 % | 0 |
+| sqlite4n6 | 0.825 | 1.000 (0) | n/a | 0 |
+| bring2lite | 0.560 | 0.963 (5) | 89.3 % | 34 |
+| DC3 SQLite Dissect | 0.397 | 0.123 (665) | 7.8 % | 62 |
+| NFI xsqlite | 0.295 | 0.084 (750) | 0.0 % | 64 |
+| sqlite_extract | 0.051 | 0.375 (20) | 94.8 % | 0 |
+| SQLite .recover | 0.051 | 1.000 (0) | 94.5 % | 0 |
+
+*Table: Results of the 2026 tool comparison (D. Pawlaszczyk 2026, data and harness [4]). The paper is currently under review at ScienceOpen.*
+
+
