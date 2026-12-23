@@ -430,6 +430,12 @@ After accepting the change, the Text2SQL function can then be used in FQLite.
 
 In a new, fully reproducible benchmark, **FQLite** and seven other open-source recovery tools (`sqlite4n6`, `DC3 SQLite Dissect`, `bring2lite`, `SQLite GUI Analyzer`, `NFI xsqlite`, `sqlite_extract`, and SQLite's built-in `.recover`) were run on the complete **SQLite Forensic Corpus** [1] – 94 databases including all nine anti-forensic categories – and on the false-positive scenarios of Lee et al. (2025). All tools were scored by the same code against the ground truth of the corpus.
 
+
+<p align="center">
+  <img width="95%" src="img/benchmark_2026.png?raw=true" alt="benchmark results"/>
+</p>
+
+
 > **Bar chart:** Share of deleted records recovered and of live rows recovered from manipulated databases, for eight SQLite recovery tools.  
 > **Figure:** Deleted records recovered (recall, 234 recoverable records in categories 0A–0E) and live rows recovered from manipulated databases (5,873 rows in categories 11–19).
 
@@ -446,6 +452,8 @@ FQLite recovered **232 of 234** deleted records without a single false positive,
 | sqlite_extract | 0.051 | 0.375 (20) | 94.8 % | 0 |
 | SQLite .recover | 0.051 | 1.000 (0) | 94.5 % | 0 |
 
-*Table: Results of the 2026 tool comparison (D. Pawlaszczyk 2026, data and harness [4]). The paper is currently under review at ScienceOpen.*
+*Table: Results of the 2026 tool comparison (D. Pawlaszczyk 2026, data and harness [1],[2]). The paper is currently under review at ScienceOpen.*
 
+[1] D. Pawlaszczyk: *Recovering Deleted and Manipulated Records from SQLite Databases: A Reproducible Benchmark of Eight Forensic Tools*. Preprint, ScienceOpen, 2026 (under review). <https://doi.org>
 
+[2] D. Pawlaszczyk: *SQLite Recovery Benchmark: harness, test data and results for eight forensic tools*. Zenodo, 2026. <https://doi.org/10.5281/zenodo.23928446>
