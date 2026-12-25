@@ -452,7 +452,7 @@ FQLite recovered **232 of 234** deleted records without a single false positive,
 | sqlite_extract | 0.051 | 0.375 (20) | 94.8 % | 0 |
 | SQLite .recover | 0.051 | 1.000 (0) | 94.5 % | 0 |
 
-*Table: Results of the 2026 tool comparison (D. Pawlaszczyk 2026, data and harness [1],[2]). The paper is currently under review at ScienceOpen.*
+*Table: Results of the 2026 tool comparison (D. Pawlaszczyk 2026, data and harness [1],[2]). The paper is currently under review at Elsevier (Forensic Science International: Digital Investigation).*
 
 [1] D. Pawlaszczyk: *Recovering Deleted and Manipulated Records from SQLite Databases: A Reproducible Benchmark of Eight Forensic Tools*. Preprint, ScienceOpen, 2026 (under review). <https://www.scienceopen.com/hosted-document?doi=10.14293/PR2199.004813.v1>
 
